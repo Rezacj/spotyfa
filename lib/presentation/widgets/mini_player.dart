@@ -289,9 +289,9 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     );
   }
 
-  double _getProgressFactor(PlayerState state) {
-    if (state.duration.inMilliseconds <= 0) return 0;
-    return (state.position.inMilliseconds / state.duration.inMilliseconds)
-        .clamp(0.0, 1.0);
-  }
+  // double _getProgressFactor(PlayerState state) {
+  //   if (state.duration.inMilliseconds <= 0) return 0;
+  //   return (state.position.inMilliseconds / state.duration.inMilliseconds)
+  //       .clamp(0.0, 1.0);
+  // }
 }

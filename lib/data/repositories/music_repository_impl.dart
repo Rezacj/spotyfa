@@ -2,8 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../datasources/local/audio_query_service.dart';
 import '../datasources/local/isar_service.dart';
-import '../models/album_model.dart';
-import '../models/artist_model.dart';
 import '../models/song_model.dart';
 
 final musicRepositoryProvider = Provider<MusicRepository>((ref) {
