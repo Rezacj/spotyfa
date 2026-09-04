@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +23,7 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
   final TextEditingController _nameController = TextEditingController();
   List<SongModel> _albumSongs = [];
   String? _nameError;
+  String? _coverPath;
   bool _isLoading = false;
 
   @override
@@ -28,6 +31,7 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
     super.initState();
     if (widget.existingAlbum != null) {
       _nameController.text = widget.existingAlbum!.name;
+      _coverPath = widget.existingAlbum!.coverPath;
       _loadAlbumSongs();
     }
   }
@@ -46,6 +50,9 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
     super.dispose();
   }
 
+  bool get _canSave =>
+      _nameController.text.trim().isNotEmpty && _albumSongs.isNotEmpty;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -55,7 +62,7 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
         leading: GestureDetector(
           onTap: () => Navigator.pop(context),
           child: const Icon(
-            Icons.arrow_forward_ios_rounded,
+            Icons.arrow_back_ios_new_rounded, // RTL آگاه
             size: 20,
             color: AppColors.textPrimary,
           ),
@@ -64,94 +71,115 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
           widget.existingAlbum != null ? 'ویرایش آلبوم' : 'آلبوم جدید',
           style: AppTextStyles.headline4,
         ),
+        actions: [
+          // دکمه ذخیره - فقط متن سبز
+          TextButton(
+            onPressed: _canSave && !_isLoading ? _saveAlbum : null,
+            child: _isLoading
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      color: AppColors.primary,
+                      strokeWidth: 2,
+                    ),
+                  )
+                : Text(
+                    'ذخیره',
+                    style: AppTextStyles.button.copyWith(
+                      color:
+                          _canSave ? AppColors.primary : AppColors.textTertiary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const SizedBox(height: 80),
           // =============================================
-          // عکس آلبوم
+          // عکس کاور
           // =============================================
           Center(
             child: GestureDetector(
-              onTap: () {
-                // TODO: انتخاب عکس از گالری
-              },
-              child: Container(
-                width: 160,
-                height: 160,
-                decoration: BoxDecoration(
-                  color: AppColors.tertiary,
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withOpacity(0.3),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  children: [
-                    // عکس یا placeholder
-                    ClipRRect(
+              onTap: _showCoverPicker,
+              child: Stack(
+                children: [
+                  // عکس کاور
+                  Container(
+                    width: 160,
+                    height: 160,
+                    decoration: BoxDecoration(
+                      color: AppColors.tertiary,
                       borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        color: AppColors.tertiary,
-                        child: const Icon(
-                          Icons.album_rounded,
-                          size: 64,
-                          color: AppColors.textSecondary,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withOpacity(0.3),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
                         ),
-                      ),
+                      ],
                     ),
-                    // Overlay ویرایش
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        color: Colors.black.withOpacity(0.5),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(
-                              Icons.edit_rounded,
-                              size: 32,
-                              color: Colors.white,
+                    child: _coverPath != null
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.file(
+                              File(_coverPath!),
+                              width: 160,
+                              height: 160,
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stack) =>
+                                  _placeholderCover(),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'ویرایش عکس',
-                              style: AppTextStyles.caption.copyWith(
-                                color: Colors.white,
-                              ),
+                          )
+                        : _placeholderCover(),
+                  ),
+                  // دکمه ویرایش - مداد با بک‌گراند سبز
+                  Positioned(
+                    bottom: 8,
+                    left: 8,
+                    child: GestureDetector(
+                      onTap: _showCoverPicker,
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withOpacity(0.4),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
                             ),
                           ],
                         ),
+                        child: const Icon(
+                          Icons.edit_rounded,
+                          size: 18,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 32),
           // =============================================
-          // نام آلبوم
+          // فیلد نام آلبوم
           // =============================================
-          Text(
-            'نام آلبوم',
-            style: AppTextStyles.caption,
-          ),
-          const SizedBox(height: 8),
           TextField(
             controller: _nameController,
             style: AppTextStyles.body1,
             maxLength: 50,
             onChanged: (value) {
-              if (_nameError != null) {
-                setState(() {
-                  _nameError = null;
-                });
-              }
+              setState(() {
+                _nameError = null;
+              });
             },
             decoration: InputDecoration(
               hintText: 'نام آلبوم را وارد کنید...',
@@ -163,7 +191,7 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
                 fontSize: 12,
               ),
               filled: true,
-              fillColor: AppColors.tertiary,
+              fillColor: AppColors.surface, // رنگ متفاوت از پس‌زمینه
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
                 borderSide: BorderSide.none,
@@ -199,7 +227,6 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
             ],
           ),
           const SizedBox(height: 8),
-          // آهنگ‌ها
           if (_albumSongs.isEmpty)
             const Padding(
               padding: EdgeInsets.all(16),
@@ -214,9 +241,7 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
               }).toList(),
             ),
           const SizedBox(height: 8),
-          // =============================================
-          // دکمه افزودن آهنگ جدید (dashed)
-          // =============================================
+          // دکمه افزودن آهنگ
           GestureDetector(
             onTap: _addSongs,
             child: Container(
@@ -224,9 +249,8 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: AppColors.textTertiary,
+                  color: AppColors.primary.withOpacity(0.5),
                   width: 1.5,
-                  style: BorderStyle.solid,
                 ),
               ),
               child: Row(
@@ -249,42 +273,106 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 32),
-          // =============================================
-          // دکمه ذخیره تغییرات (مینیمال)
-          // =============================================
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: ElevatedButton(
-              onPressed: _isLoading ? null : _saveAlbum,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: AppColors.textPrimary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(22),
-                ),
-              ),
-              child: _isLoading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        color: AppColors.textPrimary,
-                        strokeWidth: 2,
-                      ),
-                    )
-                  : Text(
-                      'ذخیره',
-                      style: AppTextStyles.button.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-            ),
-          ),
+          const SizedBox(height: 24),
         ],
       ),
     );
+  }
+
+  Widget _placeholderCover() {
+    return Container(
+      width: 160,
+      height: 160,
+      decoration: BoxDecoration(
+        color: AppColors.tertiary,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Icon(
+        Icons.album_rounded,
+        size: 64,
+        color: AppColors.textSecondary,
+      ),
+    );
+  }
+
+  void _showCoverPicker() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: AppColors.tertiary,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 8),
+              Text(
+                'انتخاب عکس کاور',
+                style: AppTextStyles.headline5,
+              ),
+              const SizedBox(height: 16),
+              // گالری
+              ListTile(
+                leading: const Icon(
+                  Icons.photo_library_rounded,
+                  color: AppColors.primary,
+                ),
+                title: Text(
+                  'گالری',
+                  style: AppTextStyles.body1,
+                ),
+                onTap: () {
+                  Navigator.pop(context);
+                  _pickFromGallery();
+                },
+              ),
+              // عکس‌های پیش‌فرض
+              _buildDefaultCoverItem('assets/covers/cover1.png', 'کاور ۱'),
+              _buildDefaultCoverItem('assets/covers/cover2.png', 'کاور ۲'),
+              _buildDefaultCoverItem('assets/covers/cover3.png', 'کاور ۳'),
+              _buildDefaultCoverItem('assets/covers/cover4.png', 'کاور ۴'),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDefaultCoverItem(String assetPath, String label) {
+    return ListTile(
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.asset(
+          assetPath,
+          width: 40,
+          height: 40,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stack) => Container(
+            width: 40,
+            height: 40,
+            color: AppColors.surface,
+            child: const Icon(Icons.album_rounded, size: 20),
+          ),
+        ),
+      ),
+      title: Text(
+        label,
+        style: AppTextStyles.body1,
+      ),
+      onTap: () {
+        setState(() {
+          _coverPath = assetPath;
+        });
+        Navigator.pop(context);
+      },
+    );
+  }
+
+  Future<void> _pickFromGallery() async {
+    // TODO: با image_picker از گالری انتخاب کن
+    // فعلاً placeholder
   }
 
   Widget _buildSongTile(SongModel song) {
@@ -325,10 +413,11 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
               ],
             ),
           ),
-          // دکمه حذف
           GestureDetector(
             onTap: () {
-              _removeSong(song);
+              setState(() {
+                _albumSongs.remove(song);
+              });
             },
             child: Container(
               width: 40,
@@ -353,7 +442,8 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
     final result = await Navigator.of(context).push<List<SongModel>>(
       MaterialPageRoute(
         builder: (context) => AddSongsScreen(
-          album: widget.existingAlbum ?? AlbumModel()..name = _nameController.text,
+          album: widget.existingAlbum ?? AlbumModel()
+            ..name = _nameController.text,
           existingSongs: _albumSongs,
         ),
       ),
@@ -366,25 +456,12 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
     }
   }
 
-  void _removeSong(SongModel song) {
-    setState(() {
-      _albumSongs.remove(song);
-    });
-  }
-
   Future<void> _saveAlbum() async {
     final name = _nameController.text.trim();
 
     if (name.isEmpty) {
       setState(() {
         _nameError = 'لطفاً نام آلبوم را وارد کنید!';
-      });
-      return;
-    }
-
-    if (name.length < 2) {
-      setState(() {
-        _nameError = 'نام آلبوم باید حداقل ۲ حرف باشد!';
       });
       return;
     }
@@ -399,10 +476,10 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
       final album = widget.existingAlbum ?? AlbumModel();
       album.name = name;
       album.artist = 'نامشخص';
+      album.coverPath = _coverPath;
 
       await isarService.saveAlbum(album);
 
-      // ذخیره آهنگ‌ها
       for (final song in _albumSongs) {
         await isarService.addSongToAlbum(album.id, song.id);
       }
@@ -415,7 +492,6 @@ class _CreateAlbumScreenState extends ConsumerState<CreateAlbumScreen> {
             behavior: SnackBarBehavior.floating,
           ),
         );
-
         Navigator.pop(context);
       }
     } catch (e) {

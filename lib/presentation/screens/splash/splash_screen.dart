@@ -46,7 +46,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     if (mounted) {
       if (isDone) {
         // قبلاً onboarding انجام شده → برو به Home
-        Navigator.of(context).pushReplacementNamed('/home');
+        Navigator.of(context).pushReplacementNamed('/shell');
       } else {
         // اولین باره → برو به Onboarding
         Navigator.of(context).pushReplacementNamed('/onboarding');

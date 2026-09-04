@@ -5,7 +5,14 @@ import 'package:just_audio/just_audio.dart';
 import '../../data/datasources/local/audio_player_service.dart';
 import '../../data/datasources/local/isar_service.dart';
 import '../../data/models/song_model.dart';
-import '../../data/models/settings_model.dart';
+
+// =============================================
+// 📚 منبع پخش
+// =============================================
+enum PlaybackSource {
+  allSongs, // همه آهنگ‌ها
+  album, // آلبوم
+}
 
 final playerProvider =
     StateNotifierProvider<PlayerNotifier, PlayerState>((ref) {
@@ -17,7 +24,6 @@ final playerProvider =
 class PlayerNotifier extends StateNotifier<PlayerState> {
   final AudioPlayerService _audioPlayerService;
   final IsarService _isarService;
-  List<SongModel> _currentPlaylist = [];
 
   PlayerNotifier(this._audioPlayerService, this._isarService)
       : super(const PlayerState.initial()) {
@@ -58,9 +64,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     });
 
     _audioPlayerService.currentIndexStream.listen((index) {
-      if (index != null && index >= 0 && index < _currentPlaylist.length) {
+      if (index != null &&
+          index >= 0 &&
+          index < state.currentQueue.length) {
         state = state.copyWith(
-          currentSong: _currentPlaylist[index],
+          currentSong: state.currentQueue[index],
           currentIndex: index,
         );
       }
@@ -80,19 +88,60 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     });
   }
 
-  Future<void> playPlaylist(List<SongModel> songs, int initialIndex) async {
-    _currentPlaylist = songs;
+  // =============================================
+  // 🎵 پخش همه آهنگ‌ها
+  // =============================================
+  Future<void> playAllSongs(List<SongModel> songs, int initialIndex) async {
+    await _playQueue(
+      songs: songs,
+      initialIndex: initialIndex,
+      source: PlaybackSource.allSongs,
+      sourceId: null,
+    );
+  }
+
+  // =============================================
+  // 💿 پخش آلبوم
+  // =============================================
+  Future<void> playAlbum(
+    List<SongModel> songs,
+    int initialIndex,
+    int albumId,
+  ) async {
+    await _playQueue(
+      songs: songs,
+      initialIndex: initialIndex,
+      source: PlaybackSource.album,
+      sourceId: albumId,
+    );
+  }
+
+  // =============================================
+  // 🎵 پخش صف - متد داخلی
+  // =============================================
+  Future<void> _playQueue({
+    required List<SongModel> songs,
+    required int initialIndex,
+    required PlaybackSource source,
+    required int? sourceId,
+  }) async {
     final filePaths = songs.map((s) => s.filePath).toList();
 
     await _audioPlayerService.playPlaylist(filePaths, initialIndex);
 
     state = state.copyWith(
-      isPlaying: true,
+      currentQueue: songs,
       currentSong: songs[initialIndex],
       currentIndex: initialIndex,
+      source: source,
+      sourceId: sourceId,
+      isPlaying: true,
     );
   }
 
+  // =============================================
+  // ⏯️ پخش/توقف
+  // =============================================
   Future<void> togglePlayPause() async {
     if (state.isPlaying) {
       await _audioPlayerService.pause();
@@ -101,18 +150,30 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
+  // =============================================
+  // ⏩ Seek
+  // =============================================
   Future<void> seekTo(Duration position) async {
     await _audioPlayerService.seekTo(position);
   }
 
+  // =============================================
+  // ⏭️ بعدی - فقط در صف فعلی
+  // =============================================
   Future<void> next() async {
     await _audioPlayerService.next();
   }
 
+  // =============================================
+  // ⏮️ قبلی - فقط در صف فعلی
+  // =============================================
   Future<void> previous() async {
     await _audioPlayerService.previous();
   }
 
+  // =============================================
+  // 🔀 Shuffle - فقط صف فعلی
+  // =============================================
   Future<void> toggleShuffle() async {
     final newShuffleValue = !state.shuffleEnabled;
 
@@ -124,6 +185,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     await _saveSettings();
   }
 
+  // =============================================
+  // 🔁 Repeat
+  // =============================================
   Future<void> toggleRepeat() async {
     final nextMode = switch (state.repeatMode) {
       0 => LoopMode.all,
@@ -139,11 +203,22 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     await _audioPlayerService.setRepeat(nextMode);
     await _saveSettings();
   }
+
+  // =============================================
+  // ⏹️ توقف کامل
+  // =============================================
+  Future<void> stopAndClear() async {
+    await _audioPlayerService.stop();
+    state = PlayerState.initial();
+  }
 }
 
 class PlayerState {
   final SongModel? currentSong;
+  final List<SongModel> currentQueue;
   final int currentIndex;
+  final PlaybackSource source;
+  final int? sourceId;
   final bool isPlaying;
   final Duration position;
   final Duration duration;
@@ -152,7 +227,10 @@ class PlayerState {
 
   const PlayerState({
     this.currentSong,
+    this.currentQueue = const [],
     this.currentIndex = 0,
+    this.source = PlaybackSource.allSongs,
+    this.sourceId,
     this.isPlaying = false,
     this.position = Duration.zero,
     this.duration = Duration.zero,
@@ -162,7 +240,10 @@ class PlayerState {
 
   const PlayerState.initial()
       : currentSong = null,
+        currentQueue = const [],
         currentIndex = 0,
+        source = PlaybackSource.allSongs,
+        sourceId = null,
         isPlaying = false,
         position = Duration.zero,
         duration = Duration.zero,
@@ -171,7 +252,10 @@ class PlayerState {
 
   PlayerState copyWith({
     SongModel? currentSong,
+    List<SongModel>? currentQueue,
     int? currentIndex,
+    PlaybackSource? source,
+    int? sourceId,
     bool? isPlaying,
     Duration? position,
     Duration? duration,
@@ -180,7 +264,10 @@ class PlayerState {
   }) {
     return PlayerState(
       currentSong: currentSong ?? this.currentSong,
+      currentQueue: currentQueue ?? this.currentQueue,
       currentIndex: currentIndex ?? this.currentIndex,
+      source: source ?? this.source,
+      sourceId: sourceId ?? this.sourceId,
       isPlaying: isPlaying ?? this.isPlaying,
       position: position ?? this.position,
       duration: duration ?? this.duration,

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,11 +7,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../data/datasources/local/isar_service.dart';
 import '../../../data/models/album_model.dart';
-import '../../widgets/main_layout.dart';
-import '../home/home_screen.dart';
+import 'album_detail_screen.dart';
 import 'create_album_screen.dart';
-
-final Map<String, Uint8List?> _artworkCache = {};
 
 class AlbumsScreen extends ConsumerStatefulWidget {
   const AlbumsScreen({super.key});
@@ -22,9 +18,7 @@ class AlbumsScreen extends ConsumerStatefulWidget {
 }
 
 class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
-  int _currentIndex = 2;
   final TextEditingController _searchController = TextEditingController();
-  String _sortBy = 'name';
 
   @override
   void dispose() {
@@ -34,187 +28,117 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return MainLayout(
-      currentIndex: _currentIndex,
-      onNavTap: (index) {
-        if (index == 0) {
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (context) => const HomeScreen(),
-            ),
+    return FutureBuilder(
+      future: ref.read(isarServiceProvider).getAllAlbums(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(color: AppColors.primary),
           );
-        } else {
-          setState(() {
-            _currentIndex = index;
-          });
         }
-      },
-      child: FutureBuilder(
-        future: ref.read(isarServiceProvider).getAllAlbums(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
-            );
-          }
 
-          final albums = snapshot.data ?? [];
+        final albums = snapshot.data ?? [];
 
-          return ListView(
-            padding: const EdgeInsets.only(
-              top: 48,
-              left: 16,
-              right: 16,
-              bottom: 180,
-            ),
-            children: [
-              // Search Bar
-              // Search Bar + دکمه ایجاد
-              Row(
-                children: [
-                  // Search Bar (کوچیک‌تر)
-                  Expanded(
-                    child: Container(
-                      height: 40,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: AppColors.tertiary,
-                        borderRadius: BorderRadius.circular(20),
+        return ListView(
+          padding: const EdgeInsets.only(
+            top: 48,
+            left: 16,
+            right: 16,
+            bottom: 180,
+          ),
+          children: [
+            // Search + Add
+            Row(
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 40,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.tertiary,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: TextField(
+                      controller: _searchController,
+                      style: AppTextStyles.body2,
+                      decoration: InputDecoration(
+                        hintText: 'جستجوی آلبوم‌ها...',
+                        hintStyle: AppTextStyles.body2Secondary,
+                        border: InputBorder.none,
+                        isDense: true,
                       ),
-                      child: TextField(
-                        controller: _searchController,
-                        style: AppTextStyles.body2,
-                        decoration: InputDecoration(
-                          hintText: 'جستجوی آلبوم‌ها...',
-                          hintStyle: AppTextStyles.body2Secondary,
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                        onChanged: (value) {
-                          setState(() {});
-                        },
-                      ),
+                      onChanged: (value) {
+                        setState(() {});
+                      },
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  // دکمه + جدا
-                  GestureDetector(
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (context) => const CreateAlbumScreen(),
-                        ),
-                      );
-                    },
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.add_rounded,
-                        size: 20,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // Header
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'همه آلبوم‌ها (${albums.length})',
-                      style: AppTextStyles.headline4,
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    color: AppColors.elevated,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    onSelected: (value) {
-                      setState(() {
-                        _sortBy = value;
-                      });
-                    },
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: 'name',
-                        child: Text(
-                          'نام آلبوم',
-                          style: AppTextStyles.body2.copyWith(
-                            color: _sortBy == 'name'
-                                ? AppColors.primary
-                                : AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'artist',
-                        child: Text(
-                          'نام هنرمند',
-                          style: AppTextStyles.body2.copyWith(
-                            color: _sortBy == 'artist'
-                                ? AppColors.primary
-                                : AppColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                    child: Row(
-                      children: [
-                        Text('مرتب‌سازی', style: AppTextStyles.caption),
-                        const SizedBox(width: 4),
-                        const Icon(
-                          Icons.sort_rounded,
-                          size: 20,
-                          color: AppColors.textSecondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // آلبوم‌ها
-              if (albums.isEmpty)
-                const EmptyAlbumsState()
-              else
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 16,
-                    crossAxisSpacing: 16,
-                    childAspectRatio: 0.8,
-                  ),
-                  itemCount: albums.length,
-                  itemBuilder: (context, index) {
-                    return _buildAlbumCard(albums[index]);
-                  },
                 ),
-            ],
-          );
-        },
-      ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => const CreateAlbumScreen(),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: const BoxDecoration(
+                      color: AppColors.primary,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.add_rounded,
+                      size: 20,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'همه آلبوم‌ها (${albums.length})',
+              style: AppTextStyles.headline4,
+            ),
+            const SizedBox(height: 16),
+            if (albums.isEmpty)
+              const EmptyAlbumsState()
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 16,
+                  childAspectRatio: 0.8,
+                ),
+                itemCount: albums.length,
+                itemBuilder: (context, index) {
+                  return _buildAlbumCard(albums[index]);
+                },
+              ),
+          ],
+        );
+      },
     );
   }
 
   Widget _buildAlbumCard(AlbumModel album) {
     return GestureDetector(
       onTap: () {
-        // TODO: باز کردن صفحه جزئیات آلبوم
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (context) => AlbumDetailScreen(album: album),
+          ),
+        );
       },
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // کاور آلبوم
           Expanded(
             child: Container(
               width: double.infinity,
@@ -241,13 +165,7 @@ class _AlbumsScreenState extends ConsumerState<AlbumsScreen> {
             style: AppTextStyles.songTitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-          ),
-          const SizedBox(height: 2),
-          Text(
-            album.artist,
-            style: AppTextStyles.songArtist,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
           ),
         ],
       ),

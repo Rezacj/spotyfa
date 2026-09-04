@@ -11,10 +11,8 @@ import '../../../data/datasources/local/audio_query_service.dart';
 import '../../../data/models/song_model.dart';
 import '../../providers/music_providers.dart';
 import '../../providers/player_providers.dart';
-import '../../widgets/main_layout.dart';
 import '../player/now_playing_screen.dart';
 
-// Cache کوچیک برای لیست
 final ArtworkCache _smallArtworkCache = ArtworkCache(maxSize: 100);
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -25,45 +23,33 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  int _currentIndex = 0;
-
   @override
   Widget build(BuildContext context) {
     final songsAsync = ref.watch(allSongsProvider);
 
-    return MainLayout(
-      currentIndex: _currentIndex,
-      onNavTap: (index) {
-        setState(() {
-          _currentIndex = index;
-        });
+    return songsAsync.when(
+      data: (songs) {
+        return _buildContent(songs);
       },
-      child: songsAsync.when(
-        data: (songs) {
-          return _buildSongList(songs);
-        },
-        loading: () => const Center(
-          child: CircularProgressIndicator(color: AppColors.primary),
-        ),
-        error: (error, stack) => Center(
-          child: Text('خطا: $error'),
-        ),
+      loading: () => const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      ),
+      error: (error, stack) => Center(
+        child: Text('خطا: $error'),
       ),
     );
   }
 
-  Widget _buildSongList(List<SongModel> songs) {
-    return ListView.builder(
-      padding: const EdgeInsets.only(
-        top: 48,
-        left: 16,
-        right: 16,
-        bottom: 180,
-      ),
-      itemCount: songs.length + 1,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return Column(
+  Widget _buildContent(List<SongModel> songs) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(
+            top: 48,
+            left: 16,
+            right: 16,
+          ),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
@@ -79,16 +65,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               const SizedBox(height: 12),
             ],
-          );
-        }
-
-        final songIndex = index - 1;
-        return _buildSongTile(songs[songIndex], songs);
-      },
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemExtent: 68,
+            addAutomaticKeepAlives: false,
+            addRepaintBoundaries: true,
+            addSemanticIndexes: false,
+            padding: const EdgeInsets.only(
+              left: 4,
+              right: 4,
+              bottom: 180,
+            ),
+            itemCount: songs.length,
+            itemBuilder: (context, index) {
+              return _buildSongTile(songs[index], songs);
+            },
+          ),
+        ),
+      ],
     );
   }
 
   Widget _buildSongTile(SongModel song, List<SongModel> allSongs) {
+    final currentSongId = ref.watch(
+      playerProvider.select((state) => state.currentSong?.id),
+    );
+    final isCurrentSong = currentSongId == song.id;
+
     return GestureDetector(
       onTap: () {
         _playSong(song, allSongs);
@@ -96,8 +101,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       child: Container(
         height: 64,
         margin: const EdgeInsets.only(bottom: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         decoration: BoxDecoration(
+          color: isCurrentSong
+              ? AppColors.primary.withOpacity(0.1)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
@@ -122,7 +130,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 children: [
                   Text(
                     song.title,
-                    style: AppTextStyles.songTitle,
+                    style: AppTextStyles.songTitle.copyWith(
+                      color: isCurrentSong
+                          ? AppColors.primary
+                          : AppColors.textPrimary,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -136,11 +148,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            Text(
-              _formatDuration(song.duration),
-              style: AppTextStyles.caption,
-            ),
+            const SizedBox(width: 50),
+            if (isCurrentSong)
+              const Icon(
+                Icons.graphic_eq_rounded,
+                size: 20,
+                color: AppColors.primary,
+              )
+            else
+              Text(
+                _formatDuration(song.duration),
+                style: AppTextStyles.caption,
+              ),
           ],
         ),
       ),
@@ -148,7 +167,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildArtwork(SongModel song) {
-    // 1. چک cache کوچیک
     if (_smallArtworkCache.containsKey(song.filePath)) {
       final cached = _smallArtworkCache.get(song.filePath);
       if (cached != null) {
@@ -156,13 +174,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           cached,
           fit: BoxFit.cover,
           cacheWidth: 96,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.low,
           errorBuilder: (context, error, stack) => _placeholder(),
         );
       }
       return _placeholder();
     }
 
-    // 2. چک مسیر مستقیم
     if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
       final file = File(song.albumArtPath!);
       if (file.existsSync()) {
@@ -170,12 +189,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           file,
           fit: BoxFit.cover,
           cacheWidth: 96,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.low,
           errorBuilder: (context, error, stack) => _placeholder(),
         );
       }
     }
 
-    // 3. از albumId بگیر
     final audioQueryService = ref.read(audioQueryServiceProvider);
 
     return FutureBuilder<Uint8List?>(
@@ -189,6 +209,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             snapshot.data!,
             fit: BoxFit.cover,
             cacheWidth: 96,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.low,
             errorBuilder: (context, error, stack) => _placeholder(),
           );
         }
@@ -209,26 +231,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _playSong(SongModel song, List<SongModel> allSongs) async {
-    try {
-      final initialIndex = allSongs.indexWhere((s) => s.id == song.id);
+    final initialIndex = allSongs.indexWhere((s) => s.id == song.id);
 
-      await ref
-          .read(playerProvider.notifier)
-          .playPlaylist(allSongs, initialIndex);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => NowPlayingScreen(
+          song: song,
+          allSongs: allSongs,
+        ),
+      ),
+    );
 
-      if (mounted) {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => NowPlayingScreen(
-              song: song,
-              allSongs: allSongs,
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint('Error playing song: $e');
-    }
+    ref
+        .read(playerProvider.notifier)
+        .playAllSongs(allSongs, initialIndex);
   }
 
   String _formatDuration(int milliseconds) {

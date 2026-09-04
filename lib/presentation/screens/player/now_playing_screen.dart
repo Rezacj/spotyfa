@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
@@ -12,10 +13,9 @@ import '../../../data/datasources/local/isar_service.dart';
 import '../../../data/models/song_model.dart';
 import '../../providers/player_providers.dart';
 
-// Cache بزرگ برای NowPlaying
 final ArtworkCache _fullArtworkCache = ArtworkCache(maxSize: 30);
 
-class NowPlayingScreen extends ConsumerWidget {
+class NowPlayingScreen extends ConsumerStatefulWidget {
   final SongModel song;
   final List<SongModel> allSongs;
 
@@ -26,9 +26,26 @@ class NowPlayingScreen extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NowPlayingScreen> createState() => _NowPlayingScreenState();
+}
+
+class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
+  // بدون AnimationController
+
+  @override
+  void initState() {
+    super.initState();
+  }
+
+  @override
+  void dispose() {
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final playerState = ref.watch(playerProvider);
-    final currentSong = playerState.currentSong ?? song;
+    final currentSong = playerState.currentSong ?? widget.song;
     final isarService = ref.watch(isarServiceProvider);
     final isFavorite = currentSong.isFavorite;
 
@@ -37,36 +54,16 @@ class NowPlayingScreen extends ConsumerWidget {
       body: Stack(
         children: [
           Positioned.fill(
-            child: Opacity(
-              opacity: 0.4,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      AppColors.elevated,
-                      AppColors.tertiary,
-                      AppColors.secondary,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: Opacity(
-              opacity: 0.15,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(1, -1),
-                    radius: 1.5,
-                    colors: [
-                      AppColors.primary.withOpacity(0.3),
-                      Colors.transparent,
-                    ],
-                  ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    AppColors.elevated,
+                    AppColors.tertiary,
+                    AppColors.secondary,
+                  ],
                 ),
               ),
             ),
@@ -84,7 +81,7 @@ class NowPlayingScreen extends ConsumerWidget {
                           width: 40,
                           height: 40,
                           decoration: BoxDecoration(
-                            color: AppColors.tertiary.withOpacity(0.5),
+                            color: AppColors.tertiary,
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(
@@ -97,48 +94,76 @@ class NowPlayingScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
+                // کاور با AnimatedSwitcher
                 Expanded(
                   child: Center(
-                    child: Container(
-                      width: 300,
-                      height: 300,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.5),
-                            blurRadius: 24,
-                            offset: const Offset(0, 8),
+                    child: RepaintBoundary(
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 150),
+                        transitionBuilder: (child, animation) {
+                          return FadeTransition(
+                            opacity: animation,
+                            child: ScaleTransition(
+                              scale: Tween<double>(begin: 0.95, end: 1.0)
+                                  .animate(animation),
+                              child: child,
+                            ),
+                          );
+                        },
+                        child: Container(
+                          key: ValueKey(currentSong.id),
+                          width: 300,
+                          height: 300,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.4),
+                                blurRadius: 20,
+                                offset: const Offset(0, 8),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: _buildAlbumArt(currentSong, ref),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: _buildAlbumArt(currentSong, ref),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-                Column(
-                  children: [
-                    Text(
-                      currentSong.title,
-                      style: AppTextStyles.playerTitle,
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      currentSong.artist,
-                      style: AppTextStyles.playerArtist.copyWith(
-                        fontSize: 18,
+                // اسم آهنگ با AnimatedSwitcher
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 150),
+                  transitionBuilder: (child, animation) {
+                    return FadeTransition(
+                      opacity: animation,
+                      child: child,
+                    );
+                  },
+                  child: Column(
+                    key: ValueKey(currentSong.id),
+                    children: [
+                      Text(
+                        currentSong.title,
+                        style: AppTextStyles.playerTitle,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      Text(
+                        currentSong.artist,
+                        style: AppTextStyles.playerArtist.copyWith(
+                          fontSize: 18,
+                        ),
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 24),
                 Padding(
@@ -209,6 +234,7 @@ class NowPlayingScreen extends ConsumerWidget {
                           color: AppColors.textPrimary,
                         ),
                       ),
+                      // دکمه Play - بدون انیمیشن
                       GestureDetector(
                         onTap: () {
                           ref.read(playerProvider.notifier).togglePlayPause();
@@ -217,21 +243,34 @@ class NowPlayingScreen extends ConsumerWidget {
                           width: 64,
                           height: 64,
                           decoration: BoxDecoration(
-                            color: AppColors.primary,
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
                                 color: AppColors.primary.withOpacity(0.3),
-                                blurRadius: 16,
+                                blurRadius: 20,
+                                spreadRadius: 2,
+                                offset: const Offset(0, 6),
                               ),
                             ],
                           ),
-                          child: Icon(
-                            playerState.isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 40,
-                            color: AppColors.textPrimary,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: SvgPicture.asset(
+                                  'assets/icons/circle_button.svg',
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                              Center(
+                                child: Icon(
+                                  playerState.isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: 36,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -316,32 +355,31 @@ class NowPlayingScreen extends ConsumerWidget {
   }
 
   Widget _buildAlbumArt(SongModel song, WidgetRef ref) {
-    // 1. چک cache بزرگ
     if (_fullArtworkCache.containsKey(song.filePath)) {
       final cached = _fullArtworkCache.get(song.filePath);
       if (cached != null) {
         return Image.memory(
           cached,
           fit: BoxFit.cover,
+          gaplessPlayback: true,
           errorBuilder: (context, error, stack) => _placeholder(),
         );
       }
       return _placeholder();
     }
 
-    // 2. چک مسیر مستقیم
     if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
       final file = File(song.albumArtPath!);
       if (file.existsSync()) {
         return Image.file(
           file,
           fit: BoxFit.cover,
+          gaplessPlayback: true,
           errorBuilder: (context, error, stack) => _placeholder(),
         );
       }
     }
 
-    // 3. از queryArtwork بگیر - کیفیت کامل
     final audioQueryService = ref.read(audioQueryServiceProvider);
 
     return FutureBuilder<Uint8List?>(
@@ -354,6 +392,7 @@ class NowPlayingScreen extends ConsumerWidget {
           return Image.memory(
             snapshot.data!,
             fit: BoxFit.cover,
+            gaplessPlayback: true,
             errorBuilder: (context, error, stack) => _placeholder(),
           );
         }
