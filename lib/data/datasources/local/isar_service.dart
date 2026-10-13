@@ -156,8 +156,28 @@ class IsarService {
     });
   }
 
+  // =============================================
+  // ❤️ آهنگ‌های مورد علاقه
+  // =============================================
+  Future<List<SongModel>> getFavoriteSongs() async {
+    return await _isar.songModels.where().isFavoriteEqualTo(true).findAll();
+  }
+
+  // =============================================
+  // 🗑️ حذف آهنگ از آلبوم
+  // =============================================
+  Future<void> removeSongFromAlbum(int albumId, int songId) async {
+    await _isar.writeTxn(() async {
+      final album = await _isar.albumModels.get(albumId);
+      final song = await _isar.songModels.get(songId);
+      if (album != null && song != null) {
+        album.songs.remove(song);
+        await album.songs.save();
+      }
+    });
+  }
+
   // گرفتن آهنگ‌های یک آلبوم
-// گرفتن آهنگ‌های یک آلبوم
   Future<List<SongModel>> getAlbumSongs(int albumId) async {
     final album = await _isar.albumModels.get(albumId);
     if (album == null) return [];

@@ -1,20 +1,145 @@
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../../models/song_model.dart';
+import 'audio_query_service.dart';
+import 'audio_service.dart';
 
 final audioPlayerServiceProvider = Provider<AudioPlayerService>((ref) {
-  return AudioPlayerService();
+  final audioQueryService = ref.watch(audioQueryServiceProvider);
+  return AudioPlayerService(audioQueryService);
 });
 
 class AudioPlayerService {
   final AudioPlayer _player;
+  final AudioQueryService _audioQueryService;
+  SpotyFaAudioHandler? _audioHandler;
+  bool _handlerInitializing = false;
 
-  AudioPlayerService() : _player = AudioPlayer();
+  AudioPlayerService(this._audioQueryService) : _player = AudioPlayer();
+
+  // =============================================
+  // 🎧 راه‌اندازی audio_service برای نوتیفیکیشن
+  // =============================================
+  Future<SpotyFaAudioHandler?> _ensureHandler() async {
+    if (_audioHandler != null) return _audioHandler;
+    if (!_handlerInitializing) {
+      _handlerInitializing = true;
+      try {
+        _audioHandler = await AudioService.init(
+          builder: () => SpotyFaAudioHandler(
+            _player,
+            onNext: next,
+            onPrevious: previous,
+          ),
+          config: const AudioServiceConfig(
+            androidNotificationChannelId: 'com.spotyfa.music.audio',
+            androidNotificationChannelName: 'SpotyFa',
+            androidNotificationOngoing: true,
+            androidStopForegroundOnPause: true,
+            notificationColor: const Color(0xFF1DB954),
+          ),
+        );
+      } catch (e) {
+        debugPrint('Error initializing audio service: $e');
+      } finally {
+        _handlerInitializing = false;
+      }
+    }
+    return _audioHandler;
+  }
+
+  // =============================================
+  // 🎵 متادیتای صف - برای نوتیفیکیشن
+  // =============================================
+  Future<void> setQueueMetadata(List<SongModel> songs, int index) async {
+    final handler = await _ensureHandler();
+    if (handler == null) return;
+
+    try {
+      final items = songs
+          .map(
+            (song) => MediaItem(
+              id: song.filePath,
+              title: song.title,
+              artist: song.artist,
+              album: song.album,
+              duration: Duration(milliseconds: song.duration),
+            ),
+          )
+          .toList();
+
+      handler.queue.add(items);
+      if (index >= 0 && index < items.length) {
+        handler.mediaItem.add(items[index]);
+      }
+    } catch (e) {
+      debugPrint('Error setting queue metadata: $e');
+    }
+  }
+
+  // =============================================
+  // 🖼️ آهنگ فعلی + کاور - برای نوتیفیکیشن
+  // =============================================
+  Future<void> setCurrentMediaItem(SongModel song) async {
+    final handler = await _ensureHandler();
+    if (handler == null) return;
+
+    try {
+      handler.mediaItem.add(
+        MediaItem(
+          id: song.filePath,
+          title: song.title,
+          artist: song.artist,
+          album: song.album,
+          duration: Duration(milliseconds: song.duration),
+          artUri: await _resolveArtUri(song),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Error setting media item: $e');
+    }
+  }
+
+  // =============================================
+  // 🖼️ تبدیل کاور به Uri فایل - کش روی دیسک
+  // =============================================
+  Future<Uri?> _resolveArtUri(SongModel song) async {
+    if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
+      final file = File(song.albumArtPath!);
+      if (file.existsSync()) return file.uri;
+    }
+
+    if (song.albumId == null) return null;
+
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/artwork_${song.albumId}.jpg');
+
+      if (!file.existsSync()) {
+        final bytes = await _audioQueryService.getAlbumArtwork(song.albumId!);
+        if (bytes == null || bytes.isEmpty) return null;
+        await file.writeAsBytes(bytes);
+      }
+
+      return file.uri;
+    } catch (e) {
+      debugPrint('Error resolving artwork uri: $e');
+      return null;
+    }
+  }
+
 
   // پخش یک آهنگ
   Future<void> playSong(String filePath) async {
     try {
       await _player.setFilePath(filePath);
+      await _ensureHandler();
       _player.play();
     } catch (e) {
       debugPrint('Error playing song: $e');
@@ -22,7 +147,11 @@ class AudioPlayerService {
   }
 
   // پخش لیست آهنگ‌ها
-  Future<void> playPlaylist(List<String> filePaths, int initialIndex) async {
+  Future<void> playPlaylist(
+    List<String> filePaths,
+    int initialIndex, {
+    List<SongModel>? songs,
+  }) async {
     try {
       final playlist = ConcatenatingAudioSource(
         children: filePaths.map((path) => AudioSource.file(path)).toList(),
@@ -30,6 +159,13 @@ class AudioPlayerService {
 
       await _player.setAudioSource(playlist, initialIndex: initialIndex);
       _player.play();
+
+      // متادیتای نوتیفیکیشن
+      if (songs != null) {
+        await setQueueMetadata(songs, initialIndex);
+      } else {
+        await _ensureHandler();
+      }
     } catch (e) {
       debugPrint('Error playing playlist: $e');
     }

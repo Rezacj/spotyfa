@@ -29,7 +29,7 @@ class _LoadingScreenState extends ConsumerState<LoadingScreen> {
       if (mounted) {
         Future.delayed(const Duration(milliseconds: 500), () {
           if (mounted) {
-            Navigator.of(context).pushReplacementNamed('/home');
+            Navigator.of(context).pushReplacementNamed('/shell');
           }
         });
       }
@@ -37,7 +37,7 @@ class _LoadingScreenState extends ConsumerState<LoadingScreen> {
       debugPrint('❌ خطا در اسکن موسیقی: $e');
       // حتی اگه خطا هم بده، برو به Home
       if (mounted) {
-        Navigator.of(context).pushReplacementNamed('/home');
+        Navigator.of(context).pushReplacementNamed('/shell');
       }
     }
   }

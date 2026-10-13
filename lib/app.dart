@@ -9,8 +9,10 @@ import 'presentation/screens/home/home_screen.dart';
 import 'presentation/screens/loading/loading_screen.dart';
 import 'presentation/screens/onboarding/onboarding_screen.dart';
 import 'presentation/screens/permission/permission_screen.dart';
+import 'presentation/screens/settings/settings_screen.dart';
 import 'presentation/screens/splash/splash_screen.dart';
 import 'presentation/widgets/main_shell.dart';
+import 'presentation/screens/search/search_screen.dart';
 
 class SpotyFaApp extends ConsumerStatefulWidget {
   const SpotyFaApp({super.key});
@@ -61,13 +63,13 @@ class _SpotyFaAppState extends ConsumerState<SpotyFaApp>
           _currentPage = const HomeScreen();
           break;
         case 1:
-          _currentPage = const HomeScreen(); // TODO: SearchScreen
+          _currentPage = const SearchScreen(); // TODO: SearchScreen
           break;
         case 2:
           _currentPage = const AlbumsScreen();
           break;
         case 3:
-          _currentPage = const HomeScreen(); // TODO: SettingsScreen
+          _currentPage = const SettingsScreen();
           break;
       }
     });

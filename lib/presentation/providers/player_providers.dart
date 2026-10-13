@@ -71,6 +71,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           currentSong: state.currentQueue[index],
           currentIndex: index,
         );
+        // بروزرسانی کاور و متادیتای نوتیفیکیشن
+        _audioPlayerService.setCurrentMediaItem(state.currentQueue[index]);
       }
     });
 
@@ -127,7 +129,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }) async {
     final filePaths = songs.map((s) => s.filePath).toList();
 
-    await _audioPlayerService.playPlaylist(filePaths, initialIndex);
+    await _audioPlayerService.playPlaylist(
+      filePaths,
+      initialIndex,
+      songs: songs,
+    );
 
     state = state.copyWith(
       currentQueue: songs,
@@ -186,6 +192,18 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   // =============================================
+  // 🔀 تنظیم مستقیم Shuffle - از تنظیمات
+  // =============================================
+  Future<void> setShuffleEnabled(bool enabled) async {
+    if (enabled) {
+      await _audioPlayerService.setRepeat(LoopMode.off);
+    }
+
+    await _audioPlayerService.setShuffle(enabled);
+    await _saveSettings();
+  }
+
+  // =============================================
   // 🔁 Repeat
   // =============================================
   Future<void> toggleRepeat() async {
@@ -201,6 +219,25 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
 
     await _audioPlayerService.setRepeat(nextMode);
+    await _saveSettings();
+  }
+
+  // =============================================
+  // 🔁 تنظیم مستقیم Repeat - از تنظیمات
+  // =============================================
+  Future<void> setRepeatMode(int mode) async {
+    final loopMode = switch (mode) {
+      0 => LoopMode.off,
+      1 => LoopMode.all,
+      2 => LoopMode.one,
+      _ => LoopMode.off,
+    };
+
+    if (loopMode != LoopMode.off) {
+      await _audioPlayerService.setShuffle(false);
+    }
+
+    await _audioPlayerService.setRepeat(loopMode);
     await _saveSettings();
   }
 

@@ -40,7 +40,8 @@ class _MainShellState extends ConsumerState<MainShell> {
               duration: const Duration(milliseconds: 250),
               transitionBuilder: (child, animation) {
                 return ScaleTransition(
-                  scale: Tween<double>(begin: 0.95, end: 1.0).animate(animation),
+                  scale:
+                      Tween<double>(begin: 0.95, end: 1.0).animate(animation),
                   child: FadeTransition(
                     opacity: animation,
                     child: child,
@@ -60,7 +61,7 @@ class _MainShellState extends ConsumerState<MainShell> {
             child: AppHeader(),
           ),
           Positioned(
-            bottom: 100,
+            bottom: 110,
             left: 0,
             right: 0,
             child: RepaintBoundary(

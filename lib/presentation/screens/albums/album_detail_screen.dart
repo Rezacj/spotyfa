@@ -10,6 +10,7 @@ import '../../../data/datasources/local/isar_service.dart';
 import '../../../data/models/album_model.dart';
 import '../../../data/models/song_model.dart';
 import '../../providers/player_providers.dart';
+import '../../widgets/song_menu.dart';
 import '../player/now_playing_screen.dart';
 import 'add_songs_screen.dart';
 
@@ -25,11 +26,22 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
 class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _showStickyTitle = false;
+  Future<List<SongModel>>? _songsFuture;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _loadSongs();
+  }
+
+  // =============================================
+  // 🔄 بارگذاری آهنگ‌های آلبوم - برای رفرش بعد از تغییر
+  // =============================================
+  void _loadSongs() {
+    setState(() {
+      _songsFuture = ref.read(isarServiceProvider).getAlbumSongs(widget.album.id);
+    });
   }
 
   @override
@@ -60,7 +72,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     return Scaffold(
       backgroundColor: AppColors.secondary,
       body: FutureBuilder(
-        future: ref.read(isarServiceProvider).getAlbumSongs(widget.album.id),
+        future: _songsFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
@@ -349,6 +361,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
       onTap: () {
         _playSong(song, allSongs);
       },
+      onLongPress: () => _confirmRemoveSong(song),
       child: Container(
         height: 64,
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -404,15 +417,82 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
               style: AppTextStyles.caption,
             ),
             const SizedBox(width: 8),
-            const Icon(
-              Icons.more_vert_rounded,
-              size: 20,
-              color: AppColors.textSecondary,
+            GestureDetector(
+              onTap: () {
+                showSongMenu(
+                  context,
+                  ref,
+                  song,
+                  albumId: widget.album.id,
+                  onChanged: _loadSongs,
+                );
+              },
+              child: const Padding(
+                padding: EdgeInsets.all(4),
+                child: Icon(
+                  Icons.more_vert_rounded,
+                  size: 20,
+                  color: AppColors.textSecondary,
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
+  }
+
+  // =============================================
+  // 🗑️ تایید حذف آهنگ از آلبوم (long-press)
+  // =============================================
+  Future<void> _confirmRemoveSong(SongModel song) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.tertiary,
+        title: Text('حذف از آلبوم', style: AppTextStyles.headline6),
+        content: Text(
+          'آیا می‌خواهید «${song.title}» از این آلبوم حذف شود؟',
+          style: AppTextStyles.body2,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(
+              'انصراف',
+              style: AppTextStyles.button.copyWith(color: AppColors.natural),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'حذف',
+              style: AppTextStyles.button.copyWith(color: AppColors.error),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await ref
+          .read(isarServiceProvider)
+          .removeSongFromAlbum(widget.album.id, song.id);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('آهنگ از آلبوم حذف شد!'),
+            backgroundColor: AppColors.primary,
+          ),
+        );
+        _loadSongs();
+      }
+    } catch (e) {
+      debugPrint('Error removing song from album: $e');
+    }
   }
 
   Future<void> _playSong(SongModel song, List<SongModel> allSongs) async {

@@ -11,6 +11,8 @@ import '../../../data/datasources/local/audio_query_service.dart';
 import '../../../data/models/song_model.dart';
 import '../../providers/music_providers.dart';
 import '../../providers/player_providers.dart';
+import '../albums/albums_screen.dart';
+import '../favorites/favorites_screen.dart';
 import '../player/now_playing_screen.dart';
 
 final ArtworkCache _smallArtworkCache = ArtworkCache(maxSize: 100);
@@ -58,7 +60,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               const SizedBox(height: 16),
               _buildQuickAccessGrid(),
-              const SizedBox(height: 24),
               Text(
                 'همه آهنگ‌ها',
                 style: AppTextStyles.headline4,
@@ -242,9 +243,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
     );
 
-    ref
-        .read(playerProvider.notifier)
-        .playAllSongs(allSongs, initialIndex);
+    ref.read(playerProvider.notifier).playAllSongs(allSongs, initialIndex);
   }
 
   String _formatDuration(int milliseconds) {
@@ -264,24 +263,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       childAspectRatio: 3.2,
       children: [
         _buildQuickAccessCard(
-          icon: Icons.history_rounded,
-          label: 'آهنگهای اخیر',
-          color: AppColors.primary,
-        ),
-        _buildQuickAccessCard(
           icon: Icons.favorite_rounded,
           label: 'آهنگهای مورد علاقه',
           color: AppColors.error,
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (context) => const FavoritesScreen(),
+              ),
+            );
+          },
         ),
         _buildQuickAccessCard(
           icon: Icons.queue_music_rounded,
           label: 'پلی‌لیستهای من',
           color: AppColors.primary,
-        ),
-        _buildQuickAccessCard(
-          icon: Icons.download_rounded,
-          label: 'دانلود شده',
-          color: AppColors.textSecondary,
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (context) => const AlbumsScreen(),
+              ),
+            );
+          },
         ),
       ],
     );
@@ -291,38 +294,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required IconData icon,
     required String label,
     required Color color,
+    VoidCallback? onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: AppColors.tertiary,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.2),
-              borderRadius: BorderRadius.circular(8),
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: AppColors.tertiary,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(
+                icon,
+                size: 20,
+                color: color,
+              ),
             ),
-            child: Icon(
-              icon,
-              size: 20,
-              color: color,
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: AppTextStyles.body2,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              label,
-              style: AppTextStyles.body2,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
