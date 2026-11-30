@@ -175,9 +175,16 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Widget _buildSongTile(SongModel song) {
-    final currentSongId = ref.watch(
-      playerProvider.select((state) => state.currentSong?.id),
+    // از currentQueue و currentIndex استفاده می‌کنیم که source of truth هستند
+    final currentQueue = ref.watch(
+      playerProvider.select((state) => state.currentQueue),
     );
+    final currentIndex = ref.watch(
+      playerProvider.select((state) => state.currentIndex),
+    );
+    final currentSongId = (currentIndex >= 0 && currentIndex < currentQueue.length)
+        ? currentQueue[currentIndex].id
+        : null;
     final isCurrentSong = currentSongId == song.id;
 
     return GestureDetector(

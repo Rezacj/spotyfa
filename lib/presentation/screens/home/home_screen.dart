@@ -101,9 +101,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildSongTile(SongModel song, List<SongModel> allSongs) {
-    final currentSongId = ref.watch(
-      playerProvider.select((state) => state.currentSong?.id),
+    // از currentQueue و currentIndex استفاده می‌کنیم که source of truth هستند
+    // این از out-of-sync بودن currentSong در حین rebuild پس از resume جلوگیری می‌کند
+    final currentQueue = ref.watch(
+      playerProvider.select((state) => state.currentQueue),
     );
+    final currentIndex = ref.watch(
+      playerProvider.select((state) => state.currentIndex),
+    );
+    final currentSongId = (currentIndex >= 0 && currentIndex < currentQueue.length)
+        ? currentQueue[currentIndex].id
+        : null;
     final isCurrentSong = currentSongId == song.id;
 
     return GestureDetector(
