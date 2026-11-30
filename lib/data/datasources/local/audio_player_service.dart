@@ -42,7 +42,7 @@ class AudioPlayerService {
             androidNotificationChannelName: 'SpotyFa',
             androidNotificationOngoing: true,
             androidStopForegroundOnPause: true,
-            notificationColor: const Color(0xFF1DB954),
+            notificationColor: Color(0xFF1DB954),
           ),
         );
       } catch (e) {
@@ -252,6 +252,27 @@ class AudioPlayerService {
       _player.play();
     } catch (e) {
       debugPrint('Error previous: $e');
+    }
+  }
+
+  // Update current media item in audio_service after track change
+  Future<void> updateCurrentMediaItem(SongModel song) async {
+    try {
+      final handler = await _ensureHandler();
+      if (handler == null) return;
+
+      handler.mediaItem.add(
+        MediaItem(
+          id: song.filePath,
+          title: song.title,
+          artist: song.artist,
+          album: song.album,
+          duration: Duration(milliseconds: song.duration),
+          artUri: await _resolveArtUri(song),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Error updating media item: $e');
     }
   }
 

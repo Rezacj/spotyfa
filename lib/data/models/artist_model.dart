@@ -10,6 +10,7 @@ class ArtistModel {
   late String name; // نام خواننده
 
   String? coverPath; // مسیر عکس خواننده
+  String? artworkPath; // برای ذخیره مسیر کاور اسکن شده
 
   final songs = IsarLinks<SongModel>(); // آهنگ‌های خواننده
 

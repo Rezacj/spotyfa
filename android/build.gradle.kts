@@ -5,6 +5,14 @@ allprojects {
     }
 }
 
+subprojects {
+    // Force AGP 8.x for all subprojects
+    project.plugins.withId("com.android.library") {
+        val ext = project.extensions.getByType<com.android.build.gradle.LibraryExtension>()
+        ext.compileSdk = 34
+    }
+}
+
 val newBuildDir: Directory =
     rootProject.layout.buildDirectory
         .dir("../../build")

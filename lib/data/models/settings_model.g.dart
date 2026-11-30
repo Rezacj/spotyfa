@@ -42,60 +42,85 @@ const SettingsModelSchema = CollectionSchema(
       name: r'excludedFolders',
       type: IsarType.stringList,
     ),
-    r'lastPlaylistId': PropertySchema(
+    r'lastPlaybackPosition': PropertySchema(
       id: 5,
+      name: r'lastPlaybackPosition',
+      type: IsarType.long,
+    ),
+    r'lastPlaybackSource': PropertySchema(
+      id: 6,
+      name: r'lastPlaybackSource',
+      type: IsarType.long,
+    ),
+    r'lastPlaybackSourceId': PropertySchema(
+      id: 7,
+      name: r'lastPlaybackSourceId',
+      type: IsarType.long,
+    ),
+    r'lastPlayedSongId': PropertySchema(
+      id: 8,
+      name: r'lastPlayedSongId',
+      type: IsarType.long,
+    ),
+    r'lastPlaylistId': PropertySchema(
+      id: 9,
       name: r'lastPlaylistId',
       type: IsarType.long,
     ),
     r'lastPosition': PropertySchema(
-      id: 6,
+      id: 10,
       name: r'lastPosition',
       type: IsarType.long,
     ),
     r'lastQueueIds': PropertySchema(
-      id: 7,
+      id: 11,
       name: r'lastQueueIds',
       type: IsarType.longList,
     ),
     r'lastScanTime': PropertySchema(
-      id: 8,
+      id: 12,
       name: r'lastScanTime',
       type: IsarType.dateTime,
     ),
     r'lastSongId': PropertySchema(
-      id: 9,
+      id: 13,
       name: r'lastSongId',
       type: IsarType.long,
     ),
     r'repeatMode': PropertySchema(
-      id: 10,
+      id: 14,
       name: r'repeatMode',
       type: IsarType.long,
     ),
     r'scanCount': PropertySchema(
-      id: 11,
+      id: 15,
       name: r'scanCount',
       type: IsarType.long,
     ),
     r'showLyrics': PropertySchema(
-      id: 12,
+      id: 16,
       name: r'showLyrics',
       type: IsarType.bool,
     ),
     r'shuffleEnabled': PropertySchema(
-      id: 13,
+      id: 17,
       name: r'shuffleEnabled',
       type: IsarType.bool,
     ),
     r'sortOrder': PropertySchema(
-      id: 14,
+      id: 18,
       name: r'sortOrder',
       type: IsarType.long,
     ),
     r'themeMode': PropertySchema(
-      id: 15,
+      id: 19,
       name: r'themeMode',
       type: IsarType.long,
+    ),
+    r'wasPlaying': PropertySchema(
+      id: 20,
+      name: r'wasPlaying',
+      type: IsarType.bool,
     )
   },
   estimateSize: _settingsModelEstimateSize,
@@ -140,17 +165,22 @@ void _settingsModelSerialize(
   writer.writeBool(offsets[2], object.autoScan);
   writer.writeBool(offsets[3], object.continueLastPlayback);
   writer.writeStringList(offsets[4], object.excludedFolders);
-  writer.writeLong(offsets[5], object.lastPlaylistId);
-  writer.writeLong(offsets[6], object.lastPosition);
-  writer.writeLongList(offsets[7], object.lastQueueIds);
-  writer.writeDateTime(offsets[8], object.lastScanTime);
-  writer.writeLong(offsets[9], object.lastSongId);
-  writer.writeLong(offsets[10], object.repeatMode);
-  writer.writeLong(offsets[11], object.scanCount);
-  writer.writeBool(offsets[12], object.showLyrics);
-  writer.writeBool(offsets[13], object.shuffleEnabled);
-  writer.writeLong(offsets[14], object.sortOrder);
-  writer.writeLong(offsets[15], object.themeMode);
+  writer.writeLong(offsets[5], object.lastPlaybackPosition);
+  writer.writeLong(offsets[6], object.lastPlaybackSource);
+  writer.writeLong(offsets[7], object.lastPlaybackSourceId);
+  writer.writeLong(offsets[8], object.lastPlayedSongId);
+  writer.writeLong(offsets[9], object.lastPlaylistId);
+  writer.writeLong(offsets[10], object.lastPosition);
+  writer.writeLongList(offsets[11], object.lastQueueIds);
+  writer.writeDateTime(offsets[12], object.lastScanTime);
+  writer.writeLong(offsets[13], object.lastSongId);
+  writer.writeLong(offsets[14], object.repeatMode);
+  writer.writeLong(offsets[15], object.scanCount);
+  writer.writeBool(offsets[16], object.showLyrics);
+  writer.writeBool(offsets[17], object.shuffleEnabled);
+  writer.writeLong(offsets[18], object.sortOrder);
+  writer.writeLong(offsets[19], object.themeMode);
+  writer.writeBool(offsets[20], object.wasPlaying);
 }
 
 SettingsModel _settingsModelDeserialize(
@@ -166,17 +196,22 @@ SettingsModel _settingsModelDeserialize(
   object.continueLastPlayback = reader.readBool(offsets[3]);
   object.excludedFolders = reader.readStringList(offsets[4]) ?? [];
   object.id = id;
-  object.lastPlaylistId = reader.readLongOrNull(offsets[5]);
-  object.lastPosition = reader.readLongOrNull(offsets[6]);
-  object.lastQueueIds = reader.readLongList(offsets[7]) ?? [];
-  object.lastScanTime = reader.readDateTimeOrNull(offsets[8]);
-  object.lastSongId = reader.readLongOrNull(offsets[9]);
-  object.repeatMode = reader.readLong(offsets[10]);
-  object.scanCount = reader.readLong(offsets[11]);
-  object.showLyrics = reader.readBool(offsets[12]);
-  object.shuffleEnabled = reader.readBool(offsets[13]);
-  object.sortOrder = reader.readLong(offsets[14]);
-  object.themeMode = reader.readLong(offsets[15]);
+  object.lastPlaybackPosition = reader.readLongOrNull(offsets[5]);
+  object.lastPlaybackSource = reader.readLongOrNull(offsets[6]);
+  object.lastPlaybackSourceId = reader.readLongOrNull(offsets[7]);
+  object.lastPlayedSongId = reader.readLongOrNull(offsets[8]);
+  object.lastPlaylistId = reader.readLongOrNull(offsets[9]);
+  object.lastPosition = reader.readLongOrNull(offsets[10]);
+  object.lastQueueIds = reader.readLongList(offsets[11]) ?? [];
+  object.lastScanTime = reader.readDateTimeOrNull(offsets[12]);
+  object.lastSongId = reader.readLongOrNull(offsets[13]);
+  object.repeatMode = reader.readLong(offsets[14]);
+  object.scanCount = reader.readLong(offsets[15]);
+  object.showLyrics = reader.readBool(offsets[16]);
+  object.shuffleEnabled = reader.readBool(offsets[17]);
+  object.sortOrder = reader.readLong(offsets[18]);
+  object.themeMode = reader.readLong(offsets[19]);
+  object.wasPlaying = reader.readBool(offsets[20]);
   return object;
 }
 
@@ -202,23 +237,33 @@ P _settingsModelDeserializeProp<P>(
     case 6:
       return (reader.readLongOrNull(offset)) as P;
     case 7:
-      return (reader.readLongList(offset) ?? []) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 8:
-      return (reader.readDateTimeOrNull(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 9:
       return (reader.readLongOrNull(offset)) as P;
     case 10:
-      return (reader.readLong(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 11:
-      return (reader.readLong(offset)) as P;
+      return (reader.readLongList(offset) ?? []) as P;
     case 12:
-      return (reader.readBool(offset)) as P;
+      return (reader.readDateTimeOrNull(offset)) as P;
     case 13:
-      return (reader.readBool(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 14:
       return (reader.readLong(offset)) as P;
     case 15:
       return (reader.readLong(offset)) as P;
+    case 16:
+      return (reader.readBool(offset)) as P;
+    case 17:
+      return (reader.readBool(offset)) as P;
+    case 18:
+      return (reader.readLong(offset)) as P;
+    case 19:
+      return (reader.readLong(offset)) as P;
+    case 20:
+      return (reader.readBool(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
   }
@@ -679,6 +724,302 @@ extension SettingsModelQueryFilter
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.between(
         property: r'id',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackPositionIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'lastPlaybackPosition',
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackPositionIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'lastPlaybackPosition',
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackPositionEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'lastPlaybackPosition',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackPositionGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'lastPlaybackPosition',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackPositionLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'lastPlaybackPosition',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackPositionBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'lastPlaybackPosition',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'lastPlaybackSource',
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'lastPlaybackSource',
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'lastPlaybackSource',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'lastPlaybackSource',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'lastPlaybackSource',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'lastPlaybackSource',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceIdIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'lastPlaybackSourceId',
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceIdIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'lastPlaybackSourceId',
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceIdEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'lastPlaybackSourceId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceIdGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'lastPlaybackSourceId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceIdLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'lastPlaybackSourceId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlaybackSourceIdBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'lastPlaybackSourceId',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlayedSongIdIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'lastPlayedSongId',
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlayedSongIdIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'lastPlayedSongId',
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlayedSongIdEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'lastPlayedSongId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlayedSongIdGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'lastPlayedSongId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlayedSongIdLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'lastPlayedSongId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      lastPlayedSongIdBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'lastPlayedSongId',
         lower: lower,
         includeLower: includeLower,
         upper: upper,
@@ -1371,6 +1712,16 @@ extension SettingsModelQueryFilter
       ));
     });
   }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterFilterCondition>
+      wasPlayingEqualTo(bool value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'wasPlaying',
+        value: value,
+      ));
+    });
+  }
 }
 
 extension SettingsModelQueryObject
@@ -1431,6 +1782,62 @@ extension SettingsModelQuerySortBy
       sortByContinueLastPlaybackDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'continueLastPlayback', Sort.desc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByLastPlaybackPosition() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackPosition', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByLastPlaybackPositionDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackPosition', Sort.desc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByLastPlaybackSource() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackSource', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByLastPlaybackSourceDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackSource', Sort.desc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByLastPlaybackSourceId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackSourceId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByLastPlaybackSourceIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackSourceId', Sort.desc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByLastPlayedSongId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlayedSongId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByLastPlayedSongIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlayedSongId', Sort.desc);
     });
   }
 
@@ -1567,6 +1974,19 @@ extension SettingsModelQuerySortBy
       return query.addSortBy(r'themeMode', Sort.desc);
     });
   }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy> sortByWasPlaying() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'wasPlaying', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      sortByWasPlayingDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'wasPlaying', Sort.desc);
+    });
+  }
 }
 
 extension SettingsModelQuerySortThenBy
@@ -1633,6 +2053,62 @@ extension SettingsModelQuerySortThenBy
   QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy> thenByIdDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'id', Sort.desc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByLastPlaybackPosition() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackPosition', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByLastPlaybackPositionDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackPosition', Sort.desc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByLastPlaybackSource() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackSource', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByLastPlaybackSourceDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackSource', Sort.desc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByLastPlaybackSourceId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackSourceId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByLastPlaybackSourceIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlaybackSourceId', Sort.desc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByLastPlayedSongId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlayedSongId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByLastPlayedSongIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'lastPlayedSongId', Sort.desc);
     });
   }
 
@@ -1769,6 +2245,19 @@ extension SettingsModelQuerySortThenBy
       return query.addSortBy(r'themeMode', Sort.desc);
     });
   }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy> thenByWasPlaying() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'wasPlaying', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QAfterSortBy>
+      thenByWasPlayingDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'wasPlaying', Sort.desc);
+    });
+  }
 }
 
 extension SettingsModelQueryWhereDistinct
@@ -1803,6 +2292,34 @@ extension SettingsModelQueryWhereDistinct
       distinctByExcludedFolders() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'excludedFolders');
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QDistinct>
+      distinctByLastPlaybackPosition() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'lastPlaybackPosition');
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QDistinct>
+      distinctByLastPlaybackSource() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'lastPlaybackSource');
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QDistinct>
+      distinctByLastPlaybackSourceId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'lastPlaybackSourceId');
+    });
+  }
+
+  QueryBuilder<SettingsModel, SettingsModel, QDistinct>
+      distinctByLastPlayedSongId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'lastPlayedSongId');
     });
   }
 
@@ -1876,6 +2393,12 @@ extension SettingsModelQueryWhereDistinct
       return query.addDistinctBy(r'themeMode');
     });
   }
+
+  QueryBuilder<SettingsModel, SettingsModel, QDistinct> distinctByWasPlaying() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'wasPlaying');
+    });
+  }
 }
 
 extension SettingsModelQueryProperty
@@ -1915,6 +2438,34 @@ extension SettingsModelQueryProperty
       excludedFoldersProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'excludedFolders');
+    });
+  }
+
+  QueryBuilder<SettingsModel, int?, QQueryOperations>
+      lastPlaybackPositionProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'lastPlaybackPosition');
+    });
+  }
+
+  QueryBuilder<SettingsModel, int?, QQueryOperations>
+      lastPlaybackSourceProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'lastPlaybackSource');
+    });
+  }
+
+  QueryBuilder<SettingsModel, int?, QQueryOperations>
+      lastPlaybackSourceIdProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'lastPlaybackSourceId');
+    });
+  }
+
+  QueryBuilder<SettingsModel, int?, QQueryOperations>
+      lastPlayedSongIdProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'lastPlayedSongId');
     });
   }
 
@@ -1983,6 +2534,12 @@ extension SettingsModelQueryProperty
   QueryBuilder<SettingsModel, int, QQueryOperations> themeModeProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'themeMode');
+    });
+  }
+
+  QueryBuilder<SettingsModel, bool, QQueryOperations> wasPlayingProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'wasPlaying');
     });
   }
 }

@@ -15,6 +15,18 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
     }
+
+    // Force AGP 8.x to avoid AGP 9.x compatibility issues
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "com.android.application" || requested.id.id == "com.android.library") {
+                useVersion("8.9.1")
+            }
+            if (requested.id.id == "org.jetbrains.kotlin.android") {
+                useVersion("2.1.0")
+            }
+        }
+    }
 }
 
 plugins {

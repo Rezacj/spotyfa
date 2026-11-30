@@ -37,6 +37,15 @@ class SettingsModel {
   int? lastPlaylistId;
 
   // =============================================
+  // 🔄 بازیابی جلسه قبلی (fields for continueLastPlayback)
+  // =============================================
+  int? lastPlayedSongId;
+  int? lastPlaybackSource; // 0: allSongs, 1: album, 2: playlist
+  int? lastPlaybackSourceId;
+  int? lastPlaybackPosition;
+  bool wasPlaying = false;
+
+  // =============================================
   // 🔢 متادیتا
   // =============================================
   DateTime? lastScanTime;

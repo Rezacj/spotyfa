@@ -27,14 +27,14 @@ dependencies:
   # =============================================
   # 🎵 AUDIO & MUSIC
   # =============================================
-  just_audio: ^0.9.46                 # 👈 نسخه stable و تست شده
+  just_audio: ^0.10.6                 # 👈 نسخه stable و تست شده
   audio_service: ^0.18.19             # 👈 سازگار با just_audio 0.9.46
   on_audio_query: ^2.9.0              # 👈 همین نسخه خوبه
   
   # =============================================
   # 📱 DEVICE & PERMISSIONS
   # =============================================
-  permission_handler: ^11.3.1         # 👈 همین نسخه خوبه
+  permission_handler: ^13.0.2         # 👈 همین نسخه خوبه
   
   # =============================================
   # 🎨 UI & UTILITIES
@@ -62,7 +62,7 @@ dev_dependencies:
   # =============================================
   # 📏 LINTING & ANALYSIS
   # =============================================
-  flutter_lints: ^5.0.0
+  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true

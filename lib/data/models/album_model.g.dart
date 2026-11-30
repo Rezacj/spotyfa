@@ -22,23 +22,28 @@ const AlbumModelSchema = CollectionSchema(
       name: r'artist',
       type: IsarType.string,
     ),
-    r'coverPath': PropertySchema(
+    r'artworkPath': PropertySchema(
       id: 1,
+      name: r'artworkPath',
+      type: IsarType.string,
+    ),
+    r'coverPath': PropertySchema(
+      id: 2,
       name: r'coverPath',
       type: IsarType.string,
     ),
     r'name': PropertySchema(
-      id: 2,
+      id: 3,
       name: r'name',
       type: IsarType.string,
     ),
     r'songCount': PropertySchema(
-      id: 3,
+      id: 4,
       name: r'songCount',
       type: IsarType.long,
     ),
     r'year': PropertySchema(
-      id: 4,
+      id: 5,
       name: r'year',
       type: IsarType.long,
     )
@@ -99,6 +104,12 @@ int _albumModelEstimateSize(
   var bytesCount = offsets.last;
   bytesCount += 3 + object.artist.length * 3;
   {
+    final value = object.artworkPath;
+    if (value != null) {
+      bytesCount += 3 + value.length * 3;
+    }
+  }
+  {
     final value = object.coverPath;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
@@ -115,10 +126,11 @@ void _albumModelSerialize(
   Map<Type, List<int>> allOffsets,
 ) {
   writer.writeString(offsets[0], object.artist);
-  writer.writeString(offsets[1], object.coverPath);
-  writer.writeString(offsets[2], object.name);
-  writer.writeLong(offsets[3], object.songCount);
-  writer.writeLong(offsets[4], object.year);
+  writer.writeString(offsets[1], object.artworkPath);
+  writer.writeString(offsets[2], object.coverPath);
+  writer.writeString(offsets[3], object.name);
+  writer.writeLong(offsets[4], object.songCount);
+  writer.writeLong(offsets[5], object.year);
 }
 
 AlbumModel _albumModelDeserialize(
@@ -129,10 +141,11 @@ AlbumModel _albumModelDeserialize(
 ) {
   final object = AlbumModel();
   object.artist = reader.readString(offsets[0]);
-  object.coverPath = reader.readStringOrNull(offsets[1]);
+  object.artworkPath = reader.readStringOrNull(offsets[1]);
+  object.coverPath = reader.readStringOrNull(offsets[2]);
   object.id = id;
-  object.name = reader.readString(offsets[2]);
-  object.year = reader.readLongOrNull(offsets[4]);
+  object.name = reader.readString(offsets[3]);
+  object.year = reader.readLongOrNull(offsets[5]);
   return object;
 }
 
@@ -148,10 +161,12 @@ P _albumModelDeserializeProp<P>(
     case 1:
       return (reader.readStringOrNull(offset)) as P;
     case 2:
-      return (reader.readString(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 3:
-      return (reader.readLong(offset)) as P;
+      return (reader.readString(offset)) as P;
     case 4:
+      return (reader.readLong(offset)) as P;
+    case 5:
       return (reader.readLongOrNull(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -466,6 +481,160 @@ extension AlbumModelQueryFilter
     return QueryBuilder.apply(this, (query) {
       return query.addFilterCondition(FilterCondition.greaterThan(
         property: r'artist',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'artworkPath',
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'artworkPath',
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathEqualTo(
+    String? value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'artworkPath',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathGreaterThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'artworkPath',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathLessThan(
+    String? value, {
+    bool include = false,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'artworkPath',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathBetween(
+    String? lower,
+    String? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'artworkPath',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathStartsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.startsWith(
+        property: r'artworkPath',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathEndsWith(
+    String value, {
+    bool caseSensitive = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.endsWith(
+        property: r'artworkPath',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathContains(String value, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.contains(
+        property: r'artworkPath',
+        value: value,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathMatches(String pattern, {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.matches(
+        property: r'artworkPath',
+        wildcard: pattern,
+        caseSensitive: caseSensitive,
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathIsEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'artworkPath',
+        value: '',
+      ));
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+      artworkPathIsNotEmpty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        property: r'artworkPath',
         value: '',
       ));
     });
@@ -1010,6 +1179,18 @@ extension AlbumModelQuerySortBy
     });
   }
 
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByArtworkPath() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'artworkPath', Sort.asc);
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByArtworkPathDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'artworkPath', Sort.desc);
+    });
+  }
+
   QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByCoverPath() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'coverPath', Sort.asc);
@@ -1070,6 +1251,18 @@ extension AlbumModelQuerySortThenBy
   QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByArtistDesc() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'artist', Sort.desc);
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByArtworkPath() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'artworkPath', Sort.asc);
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByArtworkPathDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'artworkPath', Sort.desc);
     });
   }
 
@@ -1143,6 +1336,13 @@ extension AlbumModelQueryWhereDistinct
     });
   }
 
+  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByArtworkPath(
+      {bool caseSensitive = true}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'artworkPath', caseSensitive: caseSensitive);
+    });
+  }
+
   QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByCoverPath(
       {bool caseSensitive = true}) {
     return QueryBuilder.apply(this, (query) {
@@ -1181,6 +1381,12 @@ extension AlbumModelQueryProperty
   QueryBuilder<AlbumModel, String, QQueryOperations> artistProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'artist');
+    });
+  }
+
+  QueryBuilder<AlbumModel, String?, QQueryOperations> artworkPathProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'artworkPath');
     });
   }
 

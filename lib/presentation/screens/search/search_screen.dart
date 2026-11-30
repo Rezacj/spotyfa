@@ -73,10 +73,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => NowPlayingScreen(
-          song: song,
-          allSongs: songs,
-        ),
+        builder: (context) => const NowPlayingScreen(),
       ),
     );
 

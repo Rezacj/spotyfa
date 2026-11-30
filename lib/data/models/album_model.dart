@@ -15,6 +15,7 @@ class AlbumModel {
   late String artist;
 
   String? coverPath;
+  String? artworkPath; // برای ذخیره مسیر کاور اسکن شده
   int? year;
 
   final songs = IsarLinks<SongModel>();

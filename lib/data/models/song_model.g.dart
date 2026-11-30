@@ -37,48 +37,53 @@ const SongModelSchema = CollectionSchema(
       name: r'artist',
       type: IsarType.string,
     ),
-    r'dateAdded': PropertySchema(
+    r'artistId': PropertySchema(
       id: 4,
+      name: r'artistId',
+      type: IsarType.long,
+    ),
+    r'dateAdded': PropertySchema(
+      id: 5,
       name: r'dateAdded',
       type: IsarType.dateTime,
     ),
     r'duration': PropertySchema(
-      id: 5,
+      id: 6,
       name: r'duration',
       type: IsarType.long,
     ),
     r'filePath': PropertySchema(
-      id: 6,
+      id: 7,
       name: r'filePath',
       type: IsarType.string,
     ),
     r'genre': PropertySchema(
-      id: 7,
+      id: 8,
       name: r'genre',
       type: IsarType.string,
     ),
     r'isFavorite': PropertySchema(
-      id: 8,
+      id: 9,
       name: r'isFavorite',
       type: IsarType.bool,
     ),
     r'lastPlayed': PropertySchema(
-      id: 9,
+      id: 10,
       name: r'lastPlayed',
       type: IsarType.dateTime,
     ),
     r'playCount': PropertySchema(
-      id: 10,
+      id: 11,
       name: r'playCount',
       type: IsarType.long,
     ),
     r'title': PropertySchema(
-      id: 11,
+      id: 12,
       name: r'title',
       type: IsarType.string,
     ),
     r'trackNumber': PropertySchema(
-      id: 12,
+      id: 13,
       name: r'trackNumber',
       type: IsarType.long,
     )
@@ -185,15 +190,16 @@ void _songModelSerialize(
   writer.writeString(offsets[1], object.albumArtPath);
   writer.writeLong(offsets[2], object.albumId);
   writer.writeString(offsets[3], object.artist);
-  writer.writeDateTime(offsets[4], object.dateAdded);
-  writer.writeLong(offsets[5], object.duration);
-  writer.writeString(offsets[6], object.filePath);
-  writer.writeString(offsets[7], object.genre);
-  writer.writeBool(offsets[8], object.isFavorite);
-  writer.writeDateTime(offsets[9], object.lastPlayed);
-  writer.writeLong(offsets[10], object.playCount);
-  writer.writeString(offsets[11], object.title);
-  writer.writeLong(offsets[12], object.trackNumber);
+  writer.writeLong(offsets[4], object.artistId);
+  writer.writeDateTime(offsets[5], object.dateAdded);
+  writer.writeLong(offsets[6], object.duration);
+  writer.writeString(offsets[7], object.filePath);
+  writer.writeString(offsets[8], object.genre);
+  writer.writeBool(offsets[9], object.isFavorite);
+  writer.writeDateTime(offsets[10], object.lastPlayed);
+  writer.writeLong(offsets[11], object.playCount);
+  writer.writeString(offsets[12], object.title);
+  writer.writeLong(offsets[13], object.trackNumber);
 }
 
 SongModel _songModelDeserialize(
@@ -207,16 +213,17 @@ SongModel _songModelDeserialize(
   object.albumArtPath = reader.readStringOrNull(offsets[1]);
   object.albumId = reader.readLongOrNull(offsets[2]);
   object.artist = reader.readString(offsets[3]);
-  object.dateAdded = reader.readDateTime(offsets[4]);
-  object.duration = reader.readLong(offsets[5]);
-  object.filePath = reader.readString(offsets[6]);
-  object.genre = reader.readStringOrNull(offsets[7]);
+  object.artistId = reader.readLongOrNull(offsets[4]);
+  object.dateAdded = reader.readDateTime(offsets[5]);
+  object.duration = reader.readLong(offsets[6]);
+  object.filePath = reader.readString(offsets[7]);
+  object.genre = reader.readStringOrNull(offsets[8]);
   object.id = id;
-  object.isFavorite = reader.readBool(offsets[8]);
-  object.lastPlayed = reader.readDateTimeOrNull(offsets[9]);
-  object.playCount = reader.readLong(offsets[10]);
-  object.title = reader.readString(offsets[11]);
-  object.trackNumber = reader.readLongOrNull(offsets[12]);
+  object.isFavorite = reader.readBool(offsets[9]);
+  object.lastPlayed = reader.readDateTimeOrNull(offsets[10]);
+  object.playCount = reader.readLong(offsets[11]);
+  object.title = reader.readString(offsets[12]);
+  object.trackNumber = reader.readLongOrNull(offsets[13]);
   return object;
 }
 
@@ -236,22 +243,24 @@ P _songModelDeserializeProp<P>(
     case 3:
       return (reader.readString(offset)) as P;
     case 4:
-      return (reader.readDateTime(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 5:
-      return (reader.readLong(offset)) as P;
+      return (reader.readDateTime(offset)) as P;
     case 6:
-      return (reader.readString(offset)) as P;
-    case 7:
-      return (reader.readStringOrNull(offset)) as P;
-    case 8:
-      return (reader.readBool(offset)) as P;
-    case 9:
-      return (reader.readDateTimeOrNull(offset)) as P;
-    case 10:
       return (reader.readLong(offset)) as P;
-    case 11:
+    case 7:
       return (reader.readString(offset)) as P;
+    case 8:
+      return (reader.readStringOrNull(offset)) as P;
+    case 9:
+      return (reader.readBool(offset)) as P;
+    case 10:
+      return (reader.readDateTimeOrNull(offset)) as P;
+    case 11:
+      return (reader.readLong(offset)) as P;
     case 12:
+      return (reader.readString(offset)) as P;
+    case 13:
       return (reader.readLongOrNull(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -1180,6 +1189,76 @@ extension SongModelQueryFilter
     });
   }
 
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition> artistIdIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'artistId',
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition>
+      artistIdIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'artistId',
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition> artistIdEqualTo(
+      int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'artistId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition> artistIdGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'artistId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition> artistIdLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'artistId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition> artistIdBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'artistId',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
   QueryBuilder<SongModel, SongModel, QAfterFilterCondition> dateAddedEqualTo(
       DateTime value) {
     return QueryBuilder.apply(this, (query) {
@@ -2010,6 +2089,18 @@ extension SongModelQuerySortBy on QueryBuilder<SongModel, SongModel, QSortBy> {
     });
   }
 
+  QueryBuilder<SongModel, SongModel, QAfterSortBy> sortByArtistId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'artistId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterSortBy> sortByArtistIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'artistId', Sort.desc);
+    });
+  }
+
   QueryBuilder<SongModel, SongModel, QAfterSortBy> sortByDateAdded() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'dateAdded', Sort.asc);
@@ -2169,6 +2260,18 @@ extension SongModelQuerySortThenBy
     });
   }
 
+  QueryBuilder<SongModel, SongModel, QAfterSortBy> thenByArtistId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'artistId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterSortBy> thenByArtistIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'artistId', Sort.desc);
+    });
+  }
+
   QueryBuilder<SongModel, SongModel, QAfterSortBy> thenByDateAdded() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'dateAdded', Sort.asc);
@@ -2319,6 +2422,12 @@ extension SongModelQueryWhereDistinct
     });
   }
 
+  QueryBuilder<SongModel, SongModel, QDistinct> distinctByArtistId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'artistId');
+    });
+  }
+
   QueryBuilder<SongModel, SongModel, QDistinct> distinctByDateAdded() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'dateAdded');
@@ -2406,6 +2515,12 @@ extension SongModelQueryProperty
   QueryBuilder<SongModel, String, QQueryOperations> artistProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'artist');
+    });
+  }
+
+  QueryBuilder<SongModel, int?, QQueryOperations> artistIdProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'artistId');
     });
   }
 

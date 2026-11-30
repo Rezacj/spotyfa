@@ -11,43 +11,45 @@ import '../../../core/utils/artwork_cache.dart';
 import '../../../data/datasources/local/audio_query_service.dart';
 import '../../../data/datasources/local/isar_service.dart';
 import '../../../data/models/song_model.dart';
+import '../../providers/music_providers.dart';
 import '../../providers/player_providers.dart';
 
 final ArtworkCache _fullArtworkCache = ArtworkCache(maxSize: 30);
 
-class NowPlayingScreen extends ConsumerStatefulWidget {
-  final SongModel song;
-  final List<SongModel> allSongs;
+// Provider for cached artwork future to avoid race conditions (same as HomeScreen)
+final songArtworkProvider = FutureProvider.family<Uint8List?, String>((ref, filePath) async {
+  final audioQueryService = ref.watch(audioQueryServiceProvider);
+  final song = await ref.watch(allSongsProvider.future).then((songs) => 
+    songs.where((s) => s.filePath == filePath).firstOrNull);
+  if (song == null) return null;
+  final data = await audioQueryService.getArtworkBySong(song);
+  _fullArtworkCache.put(filePath, data);
+  return data;
+});
 
-  const NowPlayingScreen({
-    super.key,
-    required this.song,
-    required this.allSongs,
-  });
+class NowPlayingScreen extends ConsumerStatefulWidget {
+  const NowPlayingScreen({super.key});
 
   @override
   ConsumerState<NowPlayingScreen> createState() => _NowPlayingScreenState();
 }
 
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
-  // بدون AnimationController
-
-  @override
-  void initState() {
-    super.initState();
-  }
-
-  @override
-  void dispose() {
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final playerState = ref.watch(playerProvider);
-    final currentSong = playerState.currentSong ?? widget.song;
+    final currentSong = playerState.currentSong;
     final isarService = ref.watch(isarServiceProvider);
-    final isFavorite = currentSong.isFavorite;
+    final isFavorite = currentSong?.isFavorite ?? false;
+
+    if (currentSong == null) {
+      return Scaffold(
+        backgroundColor: AppColors.secondary,
+        body: const Center(
+          child: Text('هیچ آهنگی در حال پخش نیست'),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.secondary,
@@ -348,6 +350,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     try {
       song.isFavorite = !song.isFavorite;
       await isarService.saveSong(song);
+      // Invalidate favorite songs provider to update UI
+      ref.invalidate(favoriteSongsProvider);
       debugPrint('Favorite toggled: ${song.isFavorite}');
     } catch (e) {
       debugPrint('Error toggling favorite: $e');
@@ -355,6 +359,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   }
 
   Widget _buildAlbumArt(SongModel song, WidgetRef ref) {
+    // Check memory cache first
     if (_fullArtworkCache.containsKey(song.filePath)) {
       final cached = _fullArtworkCache.get(song.filePath);
       if (cached != null) {
@@ -368,6 +373,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       return _placeholder();
     }
 
+    // Check disk cache (albumArtPath)
     if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
       final file = File(song.albumArtPath!);
       if (file.existsSync()) {
@@ -380,23 +386,25 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       }
     }
 
-    final audioQueryService = ref.read(audioQueryServiceProvider);
-
-    return FutureBuilder<Uint8List?>(
-      future: audioQueryService.getArtworkBySong(song).then((data) {
-        _fullArtworkCache.put(song.filePath, data);
-        return data;
-      }),
-      builder: (context, snapshot) {
-        if (snapshot.hasData && snapshot.data != null) {
-          return Image.memory(
-            snapshot.data!,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (context, error, stack) => _placeholder(),
-          );
-        }
-        return _placeholder();
+    // Use FutureBuilder with provider to avoid race conditions
+    return Consumer(
+      builder: (context, ref, child) {
+        final artworkAsync = ref.watch(songArtworkProvider(song.filePath));
+        return artworkAsync.when(
+          data: (data) {
+            if (data != null) {
+              return Image.memory(
+                data,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (context, error, stack) => _placeholder(),
+              );
+            }
+            return _placeholder();
+          },
+          loading: () => _placeholder(),
+          error: (error, stack) => _placeholder(),
+        );
       },
     );
   }

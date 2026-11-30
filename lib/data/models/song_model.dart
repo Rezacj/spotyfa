@@ -13,7 +13,8 @@ class SongModel {
   late String artist;
   late String album;
 
-  int? albumId; // ← اضافه شد
+  int? albumId;
+  int? artistId; // ← اضافه شد برای لینک به هنرمند
   String? albumArtPath;
   String? genre;
   int? trackNumber;

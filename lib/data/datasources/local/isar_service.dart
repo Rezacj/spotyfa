@@ -144,7 +144,7 @@ class IsarService {
     await _isar.close();
   }
 
-// اضافه کردن آهنگ به آلبوم
+  // اضافه کردن آهنگ به آلبوم
   Future<void> addSongToAlbum(int albumId, int songId) async {
     await _isar.writeTxn(() async {
       final album = await _isar.albumModels.get(albumId);
@@ -184,5 +184,115 @@ class IsarService {
 
     await album.songs.load();
     return album.songs.toList();
+  }
+
+  // =============================================
+  // 🎤 ARTIST SONGS
+  // =============================================
+  Future<List<SongModel>> getArtistSongs(int artistId) async {
+    final artist = await _isar.artistModels.get(artistId);
+    if (artist == null) return [];
+
+    await artist.songs.load();
+    return artist.songs.toList();
+  }
+
+  // =============================================
+  // 📝 PLAYLIST SONGS
+  // =============================================
+  Future<List<SongModel>> getPlaylistSongs(int playlistId) async {
+    final playlist = await _isar.playlistModels.get(playlistId);
+    if (playlist == null) return [];
+
+    await playlist.songs.load();
+    return playlist.songs.toList();
+  }
+
+  // =============================================
+  // 🕐 RECENTLY ADDED SONGS
+  // =============================================
+  Future<List<SongModel>> getRecentlyAddedSongs({int limit = 20}) async {
+    return await _isar.songModels
+        .where()
+        .sortByDateAddedDesc()
+        .limit(limit)
+        .findAll();
+  }
+
+  // =============================================
+  // 🔥 MOST PLAYED SONGS
+  // =============================================
+  Future<List<SongModel>> getMostPlayedSongs({int limit = 20}) async {
+    return await _isar.songModels
+        .where()
+        .sortByPlayCountDesc()
+        .limit(limit)
+        .findAll();
+  }
+
+  // =============================================
+  // 🔗 LINKING HELPERS
+  // =============================================
+  Future<void> linkSongToAlbum(int songId, int albumId) async {
+    await _isar.writeTxn(() async {
+      final album = await _isar.albumModels.get(albumId);
+      final song = await _isar.songModels.get(songId);
+      if (album != null && song != null) {
+        album.songs.add(song);
+        await album.songs.save();
+        // Also set albumId on song for quick access
+        song.albumId = albumId;
+        await _isar.songModels.put(song);
+      }
+    });
+  }
+
+  Future<void> linkSongToArtist(int songId, int artistId) async {
+    await _isar.writeTxn(() async {
+      final artist = await _isar.artistModels.get(artistId);
+      final song = await _isar.songModels.get(songId);
+      if (artist != null && song != null) {
+        artist.songs.add(song);
+        await artist.songs.save();
+      }
+    });
+  }
+
+  // =============================================
+  // 📦 GET OR CREATE ALBUM/ARTIST
+  // =============================================
+  Future<AlbumModel> getOrCreateAlbum(String name, String artist) async {
+    final existing = await _isar.albumModels
+        .filter()
+        .nameEqualTo(name)
+        .artistEqualTo(artist)
+        .findFirst();
+
+    if (existing != null) return existing;
+
+    final newAlbum = AlbumModel()
+      ..name = name
+      ..artist = artist;
+
+    await _isar.writeTxn(() async {
+      await _isar.albumModels.put(newAlbum);
+    });
+    return newAlbum;
+  }
+
+  Future<ArtistModel> getOrCreateArtist(String name) async {
+    final existing = await _isar.artistModels
+        .filter()
+        .nameEqualTo(name)
+        .findFirst();
+
+    if (existing != null) return existing;
+
+    final newArtist = ArtistModel()..name = name;
+
+    await _isar.writeTxn(() async {
+      await _isar.artistModels.put(newArtist);
+    });
+    return newArtist;
   }
 }

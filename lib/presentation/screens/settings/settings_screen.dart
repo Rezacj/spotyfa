@@ -398,7 +398,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
       title: Text(label, style: AppTextStyles.body2),
       value: value,
-      activeColor: AppColors.primary,
+      activeThumbColor: AppColors.primary,
       onChanged: onChanged,
     );
   }
@@ -437,12 +437,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     });
 
     try {
-      await ref.read(rescanMusicProvider.future);
+      await ref.read(fullRescanProvider.future);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('اسکن موسیقی با موفقیت انجام شد!'),
+            content: Text('اسکن کامل موسیقی با موفقیت انجام شد!'),
             backgroundColor: AppColors.primary,
           ),
         );

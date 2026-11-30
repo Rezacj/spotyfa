@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../providers/music_providers.dart';
 import '../providers/player_providers.dart';
 import '../screens/player/now_playing_screen.dart';
 import 'app_header.dart';
@@ -72,13 +71,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                   if (currentSong != null) {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (context) => NowPlayingScreen(
-                          song: currentSong,
-                          allSongs: ref.read(allSongsProvider).maybeWhen(
-                                data: (songs) => songs,
-                                orElse: () => [currentSong],
-                              ),
-                        ),
+                        builder: (context) => const NowPlayingScreen(),
                       ),
                     );
                   }

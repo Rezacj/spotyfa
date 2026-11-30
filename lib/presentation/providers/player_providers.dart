@@ -1,4 +1,6 @@
 
+import 'dart:developer';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -12,6 +14,7 @@ import '../../data/models/song_model.dart';
 enum PlaybackSource {
   allSongs, // همه آهنگ‌ها
   album, // آلبوم
+  playlist, // پلی‌لیست
 }
 
 final playerProvider =
@@ -67,12 +70,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (index != null &&
           index >= 0 &&
           index < state.currentQueue.length) {
+        final newSong = state.currentQueue[index];
         state = state.copyWith(
-          currentSong: state.currentQueue[index],
+          currentSong: newSong,
           currentIndex: index,
         );
         // بروزرسانی کاور و متادیتای نوتیفیکیشن
-        _audioPlayerService.setCurrentMediaItem(state.currentQueue[index]);
+        _audioPlayerService.setCurrentMediaItem(newSong);
+        // Track play count for the new song
+        _trackSongPlay(newSong);
+        // Save last session state
+        _saveLastSession(newSong);
       }
     });
 
@@ -119,6 +127,22 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   // =============================================
+  // 📝 پخش پلی‌لیست
+  // =============================================
+  Future<void> playPlaylist(
+    List<SongModel> songs,
+    int initialIndex,
+    int playlistId,
+  ) async {
+    await _playQueue(
+      songs: songs,
+      initialIndex: initialIndex,
+      source: PlaybackSource.playlist,
+      sourceId: playlistId,
+    );
+  }
+
+  // =============================================
   // 🎵 پخش صف - متد داخلی
   // =============================================
   Future<void> _playQueue({
@@ -143,6 +167,102 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       sourceId: sourceId,
       isPlaying: true,
     );
+
+    // Track play count for the current song
+    _trackSongPlay(songs[initialIndex]);
+  }
+
+  // =============================================
+  // 📊 ثبت پخش آهنگ (playCount + lastPlayed)
+  // =============================================
+  Future<void> _trackSongPlay(SongModel song) async {
+    try {
+      final songToUpdate = await _isarService.getSongById(song.id);
+      if (songToUpdate != null) {
+        songToUpdate.playCount += 1;
+        songToUpdate.lastPlayed = DateTime.now();
+        await _isarService.saveSong(songToUpdate);
+      }
+    } catch (e) {
+      log('Error tracking song play: $e');
+    }
+  }
+
+  // =============================================
+  // 🔄 بازیابی جلسه قبلی (برای continueLastPlayback)
+  // =============================================
+  Future<void> restoreLastSession() async {
+    final settings = await _isarService.getSettings();
+    if (settings == null ||
+        !settings.continueLastPlayback ||
+        settings.lastPlayedSongId == null) {
+      return;
+    }
+
+    final lastSong = await _isarService.getSongById(settings.lastPlayedSongId!);
+    if (lastSong == null) return;
+
+    // Get the source queue based on source type
+    List<SongModel> queue = [];
+    int index = 0;
+
+    switch (settings.lastPlaybackSource) {
+      case 0: // allSongs
+        queue = await _isarService.getAllSongs();
+        index = queue.indexWhere((s) => s.id == lastSong.id);
+        break;
+      case 1: // album
+        if (settings.lastPlaybackSourceId != null) {
+          queue = await _isarService.getAlbumSongs(settings.lastPlaybackSourceId!);
+          index = queue.indexWhere((s) => s.id == lastSong.id);
+        }
+        break;
+      case 2: // playlist
+        if (settings.lastPlaybackSourceId != null) {
+          queue = await _isarService.getPlaylistSongs(settings.lastPlaybackSourceId!);
+          index = queue.indexWhere((s) => s.id == lastSong.id);
+        }
+        break;
+    }
+
+    if (queue.isNotEmpty && index >= 0) {
+      final lastPlaybackSource = settings.lastPlaybackSource ?? 0;
+      await _playQueue(
+        songs: queue,
+        initialIndex: index,
+        source: PlaybackSource.values[lastPlaybackSource],
+        sourceId: settings.lastPlaybackSourceId,
+      );
+
+      // Restore position
+      if (settings.lastPlaybackPosition != null &&
+          settings.lastPlaybackPosition! > 0) {
+        await _audioPlayerService.seekTo(
+          Duration(milliseconds: settings.lastPlaybackPosition!),
+        );
+      }
+
+      // If was playing, resume
+      if (settings.wasPlaying) {
+        await _audioPlayerService.resume();
+      }
+    }
+  }
+
+  // =============================================
+  // 💾 ذخیره جلسه فعلی برای بازیابی بعدی
+  // =============================================
+  Future<void> _saveLastSession(SongModel song) async {
+    final settings = await _isarService.getSettings();
+    if (settings == null) return;
+
+    settings.lastPlayedSongId = song.id;
+    settings.lastPlaybackSource = PlaybackSource.values.indexOf(state.source);
+    settings.lastPlaybackSourceId = state.sourceId;
+    settings.lastPlaybackPosition = state.position.inMilliseconds;
+    settings.wasPlaying = state.isPlaying;
+
+    await _isarService.saveSettings(settings);
   }
 
   // =============================================

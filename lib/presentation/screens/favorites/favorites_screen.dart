@@ -16,6 +16,17 @@ import '../player/now_playing_screen.dart';
 
 final ArtworkCache _favoriteArtworkCache = ArtworkCache(maxSize: 80);
 
+// Provider for cached artwork future to avoid race conditions
+final songArtworkProvider = FutureProvider.family<Uint8List?, String>((ref, filePath) async {
+  final audioQueryService = ref.watch(audioQueryServiceProvider);
+  final song = await ref.watch(allSongsProvider.future).then((songs) => 
+    songs.where((s) => s.filePath == filePath).firstOrNull);
+  if (song == null) return null;
+  final data = await audioQueryService.getArtworkBySong(song);
+  _favoriteArtworkCache.put(filePath, data);
+  return data;
+});
+
 class FavoritesScreen extends ConsumerStatefulWidget {
   const FavoritesScreen({super.key});
 
@@ -236,6 +247,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
   }
 
   Widget _buildArtwork(SongModel song) {
+    // Check memory cache first
     if (_favoriteArtworkCache.containsKey(song.filePath)) {
       final cached = _favoriteArtworkCache.get(song.filePath);
       if (cached != null) {
@@ -251,6 +263,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
       return _placeholder();
     }
 
+    // Check disk cache (albumArtPath)
     if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
       final file = File(song.albumArtPath!);
       if (file.existsSync()) {
@@ -265,25 +278,27 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
       }
     }
 
-    final audioQueryService = ref.read(audioQueryServiceProvider);
-
-    return FutureBuilder<Uint8List?>(
-      future: audioQueryService.getArtworkBySong(song).then((data) {
-        _favoriteArtworkCache.put(song.filePath, data);
-        return data;
-      }),
-      builder: (context, snapshot) {
-        if (snapshot.hasData && snapshot.data != null) {
-          return Image.memory(
-            snapshot.data!,
-            fit: BoxFit.cover,
-            cacheWidth: 96,
-            gaplessPlayback: true,
-            filterQuality: FilterQuality.low,
-            errorBuilder: (context, error, stack) => _placeholder(),
-          );
-        }
-        return _placeholder();
+    // Use FutureBuilder with provider to avoid race conditions
+    return Consumer(
+      builder: (context, ref, child) {
+        final artworkAsync = ref.watch(songArtworkProvider(song.filePath));
+        return artworkAsync.when(
+          data: (data) {
+            if (data != null) {
+              return Image.memory(
+                data,
+                fit: BoxFit.cover,
+                cacheWidth: 96,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.low,
+                errorBuilder: (context, error, stack) => _placeholder(),
+              );
+            }
+            return _placeholder();
+          },
+          loading: () => _placeholder(),
+          error: (error, stack) => _placeholder(),
+        );
       },
     );
   }
@@ -304,10 +319,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
 
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => NowPlayingScreen(
-          song: song,
-          allSongs: allSongs,
-        ),
+        builder: (context) => const NowPlayingScreen(),
       ),
     );
 

@@ -89,7 +89,7 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Container(
-          height: 60,
+          height: 64, // Added 4px for progress bar
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
             color: AppColors.tertiary.withOpacity(0.85),
@@ -131,26 +131,13 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
                 ),
               ),
               // =============================================
-              // رفلکشن پایین - خط ظریف
+              // نوار پیشرفت (Progress Bar) - در پایین
               // =============================================
               Positioned(
                 bottom: 0,
-                left: 40,
-                right: 40,
-                child: IgnorePointer(
-                  child: Container(
-                    height: 1,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.transparent,
-                          Colors.white.withOpacity(0.08),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                left: 0,
+                right: 0,
+                child: _buildProgressBar(state),
               ),
               // Content
               Padding(
@@ -225,6 +212,65 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
     );
   }
 
+  // =============================================
+  // 📊 نوار پیشرفت مینی پلیر
+  // =============================================
+  Widget _buildProgressBar(PlayerState state) {
+    final progress = state.duration.inMilliseconds > 0
+        ? (state.position.inMilliseconds / state.duration.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+
+    return Container(
+      height: 4,
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.08),
+        borderRadius: const BorderRadius.only(
+          bottomLeft: Radius.circular(20),
+          bottomRight: Radius.circular(20),
+        ),
+      ),
+      child: Stack(
+        children: [
+          // پس‌زمینه
+          Container(
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.transparent,
+              borderRadius: const BorderRadius.only(
+                bottomLeft: Radius.circular(20),
+                bottomRight: Radius.circular(20),
+              ),
+            ),
+          ),
+          // پیشرفت
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 16),
+            width: double.infinity,
+            child: FractionallySizedBox(
+              alignment: Alignment.centerLeft,
+              widthFactor: progress,
+              child: Container(
+                height: 4,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      AppColors.primary,
+                      AppColors.primary.withOpacity(0.7),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.only(
+                    bottomLeft: Radius.circular(progress > 0.01 ? 20 : 0),
+                    bottomRight: Radius.circular(progress >= 1.0 ? 20 : 0),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildAlbumArt(SongModel song, WidgetRef ref) {
     if (_smallArtworkCache.containsKey(song.filePath)) {
       final cached = _smallArtworkCache.get(song.filePath);
@@ -288,10 +334,4 @@ class _MiniPlayerState extends ConsumerState<MiniPlayer> {
       ),
     );
   }
-
-  // double _getProgressFactor(PlayerState state) {
-  //   if (state.duration.inMilliseconds <= 0) return 0;
-  //   return (state.position.inMilliseconds / state.duration.inMilliseconds)
-  //       .clamp(0.0, 1.0);
-  // }
 }
