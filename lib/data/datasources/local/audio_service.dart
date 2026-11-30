@@ -8,18 +8,33 @@ import 'package:just_audio/just_audio.dart';
 class SpotyFaAudioHandler extends BaseAudioHandler {
   SpotyFaAudioHandler(
     this.player, {
-    this.onNext,
-    this.onPrevious,
-  }) {
+    Future<void> Function()? onNext,
+    Future<void> Function()? onPrevious,
+  }) : _onNext = onNext,
+       _onPrevious = onPrevious {
     player.playbackEventStream.listen(_broadcastState);
     player.durationStream.listen(_updateDuration);
+    player.currentIndexStream.listen(_updateCurrentIndex);
   }
 
   final AudioPlayer player;
 
   /// کال‌بک‌های آهنگ بعدی/قبلی - به متدهای سرویس وصل میشن
-  final Future<void> Function()? onNext;
-  final Future<void> Function()? onPrevious;
+  /// استفاده از backing fields برای امکان آپدیت بعد از اتصال
+  Future<void> Function()? _onNext;
+  Future<void> Function()? _onPrevious;
+
+  Future<void> Function()? get onNext => _onNext;
+  Future<void> Function()? get onPrevious => _onPrevious;
+
+  /// آپدیت کال‌بک‌ها بعد از اتصال (استفاده در AudioPlayerService)
+  void setCallbacks({
+    Future<void> Function()? onNext,
+    Future<void> Function()? onPrevious,
+  }) {
+    _onNext = onNext;
+    _onPrevious = onPrevious;
+  }
 
   static const Map<ProcessingState, AudioProcessingState> _processingStateMap =
       {
@@ -31,22 +46,32 @@ class SpotyFaAudioHandler extends BaseAudioHandler {
   };
 
   @override
-  Future<void> play() => player.play();
+  Future<void> play() async {
+    await super.play(); // Start foreground service
+    await player.play();
+  }
 
   @override
-  Future<void> pause() => player.pause();
+  Future<void> pause() async {
+    await super.pause(); // Handle foreground service
+    await player.pause();
+  }
 
   @override
   Future<void> stop() async {
     await player.stop();
-    return super.stop();
+    await super.stop(); // Stop foreground service
   }
 
   @override
-  Future<void> seek(Duration position) => player.seek(position);
+  Future<void> seek(Duration position) async {
+    await super.seek(position);
+    await player.seek(position);
+  }
 
   @override
   Future<void> skipToNext() async {
+    await super.skipToNext();
     if (onNext != null) {
       await onNext!();
     } else {
@@ -56,6 +81,7 @@ class SpotyFaAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> skipToPrevious() async {
+    await super.skipToPrevious();
     if (onPrevious != null) {
       await onPrevious!();
     } else {
@@ -65,12 +91,40 @@ class SpotyFaAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> fastForward() async {
+    await super.fastForward();
     await player.seek(Duration(seconds: player.position.inSeconds + 10));
   }
 
   @override
   Future<void> rewind() async {
+    await super.rewind();
     await player.seek(Duration(seconds: player.position.inSeconds - 10));
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    final loopMode = switch (repeatMode) {
+      AudioServiceRepeatMode.none => LoopMode.off,
+      AudioServiceRepeatMode.all => LoopMode.all,
+      AudioServiceRepeatMode.one => LoopMode.one,
+      _ => LoopMode.off,
+    };
+    await player.setLoopMode(loopMode);
+  }
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    await player.setShuffleModeEnabled(shuffleMode == AudioServiceShuffleMode.all);
+  }
+
+  // =============================================
+  // 🔄 Update current index from player
+  // =============================================
+  void _updateCurrentIndex(int? index) {
+    if (index != null) {
+      // The queue will be updated by the audio_player_service
+      // This ensures proper sync with MediaItem
+    }
   }
 
   // =============================================

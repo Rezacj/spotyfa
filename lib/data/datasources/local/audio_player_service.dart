@@ -10,47 +10,76 @@ import '../../models/song_model.dart';
 import 'audio_query_service.dart';
 import 'audio_service.dart';
 
+// Import global callbacks from main.dart
+import 'package:spotyfa/main.dart' as app_main;
+
 final audioPlayerServiceProvider = Provider<AudioPlayerService>((ref) {
   final audioQueryService = ref.watch(audioQueryServiceProvider);
   return AudioPlayerService(audioQueryService);
 });
 
 class AudioPlayerService {
-  final AudioPlayer _player;
   final AudioQueryService _audioQueryService;
   SpotyFaAudioHandler? _audioHandler;
   bool _handlerInitializing = false;
 
-  AudioPlayerService(this._audioQueryService) : _player = AudioPlayer();
+  AudioPlayerService(this._audioQueryService);
+
+  AudioPlayer get _player => app_main.sharedAudioPlayer;
+
+  SpotyFaAudioHandler? get _globalHandler => app_main.globalAudioHandler;
 
   // =============================================
-  // 🎧 راه‌اندازی audio_service برای نوتیفیکیشن
+  // 🎧 Get handler for metadata updates (service initialized in main.dart)
   // =============================================
   Future<SpotyFaAudioHandler?> _ensureHandler() async {
+    // Return existing handler if already connected
     if (_audioHandler != null) return _audioHandler;
-    if (!_handlerInitializing) {
-      _handlerInitializing = true;
-      try {
-        _audioHandler = await AudioService.init(
-          builder: () => SpotyFaAudioHandler(
-            _player,
-            onNext: next,
-            onPrevious: previous,
-          ),
-          config: const AudioServiceConfig(
-            androidNotificationChannelId: 'com.spotyfa.music.audio',
-            androidNotificationChannelName: 'SpotyFa',
-            androidNotificationOngoing: true,
-            androidStopForegroundOnPause: true,
-            notificationColor: Color(0xFF1DB954),
-          ),
-        );
-      } catch (e) {
-        debugPrint('Error initializing audio service: $e');
-      } finally {
-        _handlerInitializing = false;
+    
+    // If already initializing, wait for it to complete
+    if (_handlerInitializing) {
+      for (int i = 0; i < 50; i++) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        if (_audioHandler != null) return _audioHandler;
+        if (!_handlerInitializing) break;
       }
+      return _audioHandler;
     }
+    
+    _handlerInitializing = true;
+    try {
+      // The service is already running from main.dart init.
+      // Use the globally stored handler reference.
+      _audioHandler = _globalHandler;
+      if (_audioHandler != null) {
+        debugPrint('Using global audio handler from main.dart');
+      } else {
+        debugPrint('Global audio handler not available');
+      }
+    } catch (e) {
+      debugPrint('Error getting audio handler: $e');
+      // Fallback: create a local handler for metadata (won't have foreground service)
+      try {
+        _audioHandler = SpotyFaAudioHandler(
+          _player,
+          onNext: next,
+          onPrevious: previous,
+        );
+        debugPrint('Created fallback handler (no foreground service)');
+      } catch (e2) {
+        debugPrint('Failed to create fallback handler: $e2');
+        _audioHandler = null;
+      }
+    } finally {
+      _handlerInitializing = false;
+    }
+    
+    // Update global callbacks so background handler can call them
+    app_main.setGlobalMediaCallbacks(
+      onNext: next,
+      onPrevious: previous,
+    );
+    
     return _audioHandler;
   }
 
@@ -62,17 +91,21 @@ class AudioPlayerService {
     if (handler == null) return;
 
     try {
-      final items = songs
-          .map(
-            (song) => MediaItem(
-              id: song.filePath,
-              title: song.title,
-              artist: song.artist,
-              album: song.album,
-              duration: Duration(milliseconds: song.duration),
-            ),
-          )
-          .toList();
+      final items = <MediaItem>[];
+      
+      for (final song in songs) {
+        final artUri = await _resolveArtUri(song);
+        items.add(
+          MediaItem(
+            id: song.filePath,
+            title: song.title,
+            artist: song.artist,
+            album: song.album,
+            duration: Duration(milliseconds: song.duration),
+            artUri: artUri,
+          ),
+        );
+      }
 
       handler.queue.add(items);
       if (index >= 0 && index < items.length) {
@@ -139,8 +172,12 @@ class AudioPlayerService {
   Future<void> playSong(String filePath) async {
     try {
       await _player.setFilePath(filePath);
-      await _ensureHandler();
-      _player.play();
+      final handler = await _ensureHandler();
+      debugPrint('Audio handler initialized: ${handler != null}');
+      debugPrint('Player state before play: playing=${_player.playing}, processingState=${_player.processingState}');
+      // Use handler.play() to start foreground service properly
+      await handler?.play();
+      debugPrint('Player state after play: playing=${_player.playing}, processingState=${_player.processingState}');
     } catch (e) {
       debugPrint('Error playing song: $e');
     }
@@ -158,14 +195,20 @@ class AudioPlayerService {
       );
 
       await _player.setAudioSource(playlist, initialIndex: initialIndex);
-      _player.play();
 
-      // متادیتای نوتیفیکیشن
+      // متادیتای نوتیفیکیشن - باید قبل از play() تنظیم بشه
       if (songs != null) {
         await setQueueMetadata(songs, initialIndex);
       } else {
         await _ensureHandler();
       }
+
+      // استفاده از handler.play() برای استارت درست foreground service
+      final handler = await _ensureHandler();
+      debugPrint('Audio handler initialized: ${handler != null}');
+      debugPrint('Player state before play: playing=${_player.playing}, processingState=${_player.processingState}');
+      await handler?.play();
+      debugPrint('Player state after play: playing=${_player.playing}, processingState=${_player.processingState}');
     } catch (e) {
       debugPrint('Error playing playlist: $e');
     }
@@ -178,7 +221,8 @@ class AudioPlayerService {
 
   // ادامه
   Future<void> resume() async {
-    await _player.play();
+    final handler = await _ensureHandler();
+    await handler?.play();
   }
 
   // توقف کامل
@@ -204,7 +248,7 @@ class AudioPlayerService {
         await _player.seekToNext();
       } else {
         final currentIndex = _player.currentIndex ?? 0;
-        final totalSongs = _player.sequence?.length ?? 0;
+        final totalSongs = _player.sequence.length;
 
         if (totalSongs == 0) return;
 
@@ -215,7 +259,8 @@ class AudioPlayerService {
           index: nextIndex,
         );
       }
-      _player.play();
+      final handler = await _ensureHandler();
+      await handler?.play();
     } catch (e) {
       debugPrint('Error next: $e');
     }
@@ -229,7 +274,8 @@ class AudioPlayerService {
       // اگه بیشتر از ۵ ثانیه از آهنگ گذشته، برگرد به اول همون آهنگ
       if (_player.position > const Duration(seconds: 5)) {
         await _player.seek(Duration.zero);
-        _player.play();
+        final handler = await _ensureHandler();
+        await handler?.play();
         return;
       }
 
@@ -238,7 +284,7 @@ class AudioPlayerService {
         await _player.seekToPrevious();
       } else {
         final currentIndex = _player.currentIndex ?? 0;
-        final totalSongs = _player.sequence?.length ?? 0;
+        final totalSongs = _player.sequence.length;
 
         if (totalSongs == 0) return;
 
@@ -249,7 +295,8 @@ class AudioPlayerService {
           index: previousIndex,
         );
       }
-      _player.play();
+      final handler = await _ensureHandler();
+      await handler?.play();
     } catch (e) {
       debugPrint('Error previous: $e');
     }
@@ -309,12 +356,26 @@ class AudioPlayerService {
   Duration get position => _player.position;
   Duration? get duration => _player.duration;
   int? get currentIndex => _player.currentIndex;
-  int get sequenceLength => _player.sequence?.length ?? 0;
+  int get sequenceLength => _player.sequence.length;
   bool get isShuffleEnabled => _player.shuffleModeEnabled;
   LoopMode get loopMode => _player.loopMode;
 
   // بستن
   Future<void> dispose() async {
     await _player.dispose();
+  }
+
+  // Stop and clear audio service (for mini player dismiss)
+  Future<void> stopAndClearService() async {
+    try {
+      await _player.stop();
+      if (_audioHandler != null) {
+        await _audioHandler!.stop();
+        _audioHandler = null;
+        _handlerInitializing = false;
+      }
+    } catch (e) {
+      debugPrint('Error stopping audio service: $e');
+    }
   }
 }

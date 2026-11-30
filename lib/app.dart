@@ -3,12 +3,14 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/app_theme.dart';
+import 'main.dart'; // for navigatorKey
 import 'presentation/providers/music_providers.dart';
 import 'presentation/screens/albums/albums_screen.dart';
 import 'presentation/screens/home/home_screen.dart';
 import 'presentation/screens/loading/loading_screen.dart';
 import 'presentation/screens/onboarding/onboarding_screen.dart';
 import 'presentation/screens/permission/permission_screen.dart';
+import 'presentation/screens/player/now_playing_screen.dart';
 import 'presentation/screens/settings/settings_screen.dart';
 import 'presentation/screens/splash/splash_screen.dart';
 import 'presentation/widgets/main_shell.dart';
@@ -93,6 +95,7 @@ class _SpotyFaAppState extends ConsumerState<SpotyFaApp>
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      navigatorKey: navigatorKey,
       home: const SplashScreen(),
       routes: {
         '/onboarding': (context) => const OnboardingScreen(),
@@ -103,6 +106,7 @@ class _SpotyFaAppState extends ConsumerState<SpotyFaApp>
               onNavTap: _onNavTap,
               child: _currentPage ?? const HomeScreen(),
             ),
+        '/now-playing': (context) => const NowPlayingScreen(),
       },
       builder: (context, child) {
         return MediaQuery(

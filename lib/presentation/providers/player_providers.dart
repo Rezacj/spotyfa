@@ -1,8 +1,9 @@
 
-import 'dart:developer';
+import 'dart:developer' as dev;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../data/datasources/local/audio_player_service.dart';
 import '../../data/datasources/local/isar_service.dart';
@@ -50,6 +51,29 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       settings.shuffleEnabled = state.shuffleEnabled;
       settings.repeatMode = state.repeatMode;
       await _isarService.saveSettings(settings);
+    }
+  }
+
+  // =============================================
+  // 🔔 بررسی و درخواست مجوزهای لازم
+  // =============================================
+  Future<void> _ensurePermissions() async {
+    // مجوز نوتیفیکیشن برای Android 13+ (API 33)
+    final notificationStatus = await Permission.notification.status;
+    if (notificationStatus.isDenied || notificationStatus.isRestricted) {
+      final result = await Permission.notification.request();
+      if (!result.isGranted) {
+        dev.log('Notification permission denied - media notification may not show');
+      }
+    }
+
+    // مجوز صوتی برای Android 12-
+    final audioStatus = await Permission.audio.status;
+    if (audioStatus.isDenied || audioStatus.isRestricted) {
+      final result = await Permission.audio.request();
+      if (!result.isGranted) {
+        dev.log('Audio permission denied - may not access media files');
+      }
     }
   }
 
@@ -151,6 +175,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     required PlaybackSource source,
     required int? sourceId,
   }) async {
+    // اطمینان از مجوزهای لازم
+    await _ensurePermissions();
+
     final filePaths = songs.map((s) => s.filePath).toList();
 
     await _audioPlayerService.playPlaylist(
@@ -184,7 +211,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         await _isarService.saveSong(songToUpdate);
       }
     } catch (e) {
-      log('Error tracking song play: $e');
+      dev.log('Error tracking song play: $e');
     }
   }
 
@@ -365,7 +392,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   // ⏹️ توقف کامل
   // =============================================
   Future<void> stopAndClear() async {
-    await _audioPlayerService.stop();
+    await _audioPlayerService.stopAndClearService();
     state = PlayerState.initial();
   }
 }

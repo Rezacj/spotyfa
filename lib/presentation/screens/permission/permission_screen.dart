@@ -96,10 +96,13 @@ class _PermissionScreenState extends ConsumerState<PermissionScreen> {
     });
 
     try {
-      // درخواست مجوز صوتی
+      // درخواست مجوز صوتی (Android 12 and below)
       final audioStatus = await Permission.audio.request();
 
-      if (audioStatus.isGranted) {
+      // درخواست مجوز نوتیفیکیشن (Android 13+)
+      final notificationStatus = await Permission.notification.request();
+
+      if (audioStatus.isGranted && notificationStatus.isGranted) {
         // علامت‌گذاری onboarding انجام شده
         final prefsService = ref.read(sharedPrefsServiceProvider);
         await prefsService.setOnboardingDone();
@@ -111,9 +114,10 @@ class _PermissionScreenState extends ConsumerState<PermissionScreen> {
       }
 
       // اگه بار اول رد شد، یکبار دیگه تلاش کن
-      final retryStatus = await Permission.audio.request();
+      final retryAudioStatus = await Permission.audio.request();
+      final retryNotificationStatus = await Permission.notification.request();
 
-      if (retryStatus.isGranted) {
+      if (retryAudioStatus.isGranted && retryNotificationStatus.isGranted) {
         // علامت‌گذاری onboarding انجام شده
         final prefsService = ref.read(sharedPrefsServiceProvider);
         await prefsService.setOnboardingDone();
