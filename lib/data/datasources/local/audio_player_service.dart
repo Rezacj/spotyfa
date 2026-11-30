@@ -216,7 +216,8 @@ class AudioPlayerService {
 
   // توقف
   Future<void> pause() async {
-    await _player.pause();
+    final handler = await _ensureHandler();
+    await handler?.pause();
   }
 
   // ادامه
@@ -227,7 +228,8 @@ class AudioPlayerService {
 
   // توقف کامل
   Future<void> stop() async {
-    await _player.stop();
+    final handler = await _ensureHandler();
+    await handler?.stop();
   }
 
   // Seek
@@ -368,9 +370,9 @@ class AudioPlayerService {
   // Stop and clear audio service (for mini player dismiss)
   Future<void> stopAndClearService() async {
     try {
-      await _player.stop();
+      final handler = await _ensureHandler();
+      await handler?.stop();
       if (_audioHandler != null) {
-        await _audioHandler!.stop();
         _audioHandler = null;
         _handlerInitializing = false;
       }

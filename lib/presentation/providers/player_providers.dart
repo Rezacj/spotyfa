@@ -178,14 +178,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     // اطمینان از مجوزهای لازم
     await _ensurePermissions();
 
-    final filePaths = songs.map((s) => s.filePath).toList();
-
-    await _audioPlayerService.playPlaylist(
-      filePaths,
-      initialIndex,
-      songs: songs,
-    );
-
+    // Set queue in state FIRST so currentIndexStream listener can find the song
     state = state.copyWith(
       currentQueue: songs,
       currentSong: songs[initialIndex],
@@ -193,6 +186,14 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       source: source,
       sourceId: sourceId,
       isPlaying: true,
+    );
+
+    final filePaths = songs.map((s) => s.filePath).toList();
+
+    await _audioPlayerService.playPlaylist(
+      filePaths,
+      initialIndex,
+      songs: songs,
     );
 
     // Track play count for the current song
