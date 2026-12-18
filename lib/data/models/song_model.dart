@@ -1,4 +1,4 @@
-import 'package:isar/isar.dart';
+import 'package:isar_community/isar.dart';
 
 part 'song_model.g.dart';
 
@@ -7,29 +7,34 @@ class SongModel {
   Id id = Isar.autoIncrement;
 
   @Index(unique: true, replace: true)
-  late String filePath;
+  late int audioId;
 
   late String title;
   late String artist;
   late String album;
-
-  int? albumId; // Isar album ID (local DB)
-  int? mediaStoreAlbumId; // MediaStore album ID (for artwork fetching)
-  int? artistId; // ← اضافه شد برای لینک به هنرمند
-  String? albumArtPath;
-  String? genre;
-  int? trackNumber;
-
+  late String uri;
   late int duration;
+  late int size;
+  late String displayName;
 
-  @Index()
-  late DateTime dateAdded;
-
-  @Index()
   bool isFavorite = false;
-
-  @Index()
+  bool isImported = false;
   int playCount = 0;
-
   DateTime? lastPlayed;
+  DateTime addedAt = DateTime.now();
+
+  SongModel();
+
+  SongModel.create({
+    required this.audioId,
+    required this.title,
+    required this.artist,
+    required this.album,
+    required this.uri,
+    required this.duration,
+    required this.size,
+    required this.displayName,
+    this.isFavorite = false,
+    this.isImported = false,
+  });
 }

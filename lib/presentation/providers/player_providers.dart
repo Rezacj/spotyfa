@@ -1,588 +1,350 @@
-import 'dart:developer' as dev;
-
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:spotyfa/data/datasources/local/audio_player_service.dart';
+import 'package:spotyfa/data/datasources/local/shared_prefs_service.dart';
+import 'package:spotyfa/data/models/song_model.dart';
+import 'package:spotyfa/data/repositories/music_repository_impl.dart';
+import 'package:spotyfa/presentation/providers/music_providers.dart';
 
-import '../../data/datasources/local/audio_player_service.dart';
-import '../../data/datasources/local/isar_service.dart';
-import '../../data/models/song_model.dart';
-
-// =============================================
-// 📚 منبع پخش
-// =============================================
-enum PlaybackSource {
-  allSongs, // همه آهنگ‌ها
-  album, // آلبوم
-  playlist, // پلی‌لیست
-}
-
-final playerProvider =
-    StateNotifierProvider<PlayerNotifier, PlayerState>((ref) {
-  final audioPlayerService = ref.watch(audioPlayerServiceProvider);
-  final isarService = ref.watch(isarServiceProvider);
-  return PlayerNotifier(audioPlayerService, isarService);
-});
-
-class PlayerNotifier extends StateNotifier<PlayerState> {
-  final AudioPlayerService _audioPlayerService;
-  final IsarService _isarService;
-
-  PlayerNotifier(this._audioPlayerService, this._isarService)
-      : super(const PlayerState.initial()) {
-    _listenToPlayer();
-    _loadSettings();
-  }
-
-  Future<void> _loadSettings() async {
-    final settings = await _isarService.getSettings();
-    if (settings != null) {
-      state = state.copyWith(
-        shuffleEnabled: settings.shuffleEnabled,
-        repeatMode: settings.repeatMode,
-      );
-    }
-  }
-
-  Future<void> _saveSettings() async {
-    final settings = await _isarService.getSettings();
-    if (settings != null) {
-      settings.shuffleEnabled = state.shuffleEnabled;
-      settings.repeatMode = state.repeatMode;
-      await _isarService.saveSettings(settings);
-    }
-  }
-
-  // =============================================
-  // 🔔 بررسی و درخواست مجوزهای لازم
-  // =============================================
-  Future<void> _ensurePermissions() async {
-    // مجوز نوتیفیکیشن برای Android 13+ (API 33)
-    final notificationStatus = await Permission.notification.status;
-    if (notificationStatus.isDenied || notificationStatus.isRestricted) {
-      final result = await Permission.notification.request();
-      if (!result.isGranted) {
-        dev.log(
-            'Notification permission denied - media notification may not show');
-      }
-    }
-
-    // مجوز صوتی برای Android 12-
-    final audioStatus = await Permission.audio.status;
-    if (audioStatus.isDenied || audioStatus.isRestricted) {
-      final result = await Permission.audio.request();
-      if (!result.isGranted) {
-        dev.log('Audio permission denied - may not access media files');
-      }
-    }
-  }
-
-  void _listenToPlayer() {
-    _audioPlayerService.positionStream.listen((position) {
-      state = state.copyWith(position: position);
-    });
-
-    _audioPlayerService.durationStream.listen((duration) {
-      state = state.copyWith(duration: duration ?? Duration.zero);
-    });
-
-    _audioPlayerService.playingStream.listen((isPlaying) {
-      state = state.copyWith(isPlaying: isPlaying);
-    });
-
-    _audioPlayerService.currentIndexStream.listen((index) {
-      dev.log(
-          '🎵 currentIndexStream fired: index=$index, queueLen=${state.currentQueue.length}, currentIndex=${state.currentIndex}');
-      if (index != null && index >= 0 && index < state.currentQueue.length) {
-        final newSong = state.currentQueue[index];
-        dev.log('🎵 Updating state: newSong=${newSong.title}, newIndex=$index');
-        state = state.copyWith(
-          currentSong: newSong,
-          currentIndex: index,
-        );
-        // بروزرسانی کاور و متادیتای نوتیفیکیشن
-        _audioPlayerService.setCurrentMediaItem(newSong);
-        // Track play count for the new song
-        _trackSongPlay(newSong);
-        // Save last session state
-        _saveLastSession(newSong);
-      } else {
-        dev.log(
-            '🎵 ⚠️ Index out of bounds or null: index=$index, queueLen=${state.currentQueue.length}');
-      }
-    });
-
-    _audioPlayerService.shuffleModeStream.listen((enabled) {
-      state = state.copyWith(shuffleEnabled: enabled);
-    });
-
-    _audioPlayerService.loopModeStream.listen((mode) {
-      final repeatMode = switch (mode) {
-        LoopMode.off => 0,
-        LoopMode.all => 1,
-        LoopMode.one => 2,
-      };
-      state = state.copyWith(repeatMode: repeatMode);
-    });
-  }
-
-  // =============================================
-  // 🎵 پخش همه آهنگ‌ها
-  // =============================================
-  Future<void> playAllSongs(List<SongModel> songs, int initialIndex) async {
-    await _playQueue(
-      songs: songs,
-      initialIndex: initialIndex,
-      source: PlaybackSource.allSongs,
-      sourceId: null,
-    );
-  }
-
-  // =============================================
-  // 💿 پخش آلبوم
-  // =============================================
-  Future<void> playAlbum(
-    List<SongModel> songs,
-    int initialIndex,
-    int albumId,
-  ) async {
-    await _playQueue(
-      songs: songs,
-      initialIndex: initialIndex,
-      source: PlaybackSource.album,
-      sourceId: albumId,
-    );
-  }
-
-  // =============================================
-  // 📝 پخش پلی‌لیست
-  // =============================================
-  Future<void> playPlaylist(
-    List<SongModel> songs,
-    int initialIndex,
-    int playlistId,
-  ) async {
-    await _playQueue(
-      songs: songs,
-      initialIndex: initialIndex,
-      source: PlaybackSource.playlist,
-      sourceId: playlistId,
-    );
-  }
-
-  // =============================================
-  // 🎵 پخش صف - متد داخلی
-  // =============================================
-  Future<void> _playQueue({
-    required List<SongModel> songs,
-    required int initialIndex,
-    required PlaybackSource source,
-    required int? sourceId,
-  }) async {
-    // اطمینان از مجوزهای لازم
-    await _ensurePermissions();
-
-    // Set queue in state FIRST so currentIndexStream listener can find the song
-    state = state.copyWith(
-      currentQueue: songs,
-      currentSong: songs[initialIndex],
-      currentIndex: initialIndex,
-      source: source,
-      sourceId: sourceId,
-      isPlaying: true,
-    );
-
-    final filePaths = songs.map((s) => s.filePath).toList();
-
-    await _audioPlayerService.playPlaylist(
-      filePaths,
-      initialIndex,
-      songs: songs,
-    );
-
-    // Track play count for the current song
-    _trackSongPlay(songs[initialIndex]);
-  }
-
-  // =============================================
-  // 📊 ثبت پخش آهنگ (playCount + lastPlayed)
-  // =============================================
-  Future<void> _trackSongPlay(SongModel song) async {
-    try {
-      final songToUpdate = await _isarService.getSongById(song.id);
-      if (songToUpdate != null) {
-        songToUpdate.playCount += 1;
-        songToUpdate.lastPlayed = DateTime.now();
-        await _isarService.saveSong(songToUpdate);
-      }
-    } catch (e) {
-      dev.log('Error tracking song play: $e');
-    }
-  }
-
-  // =============================================
-  // 🔄 بازیابی جلسه قبلی (برای continueLastPlayback - cold start)
-  // =============================================
-  Future<void> restoreLastSession() async {
-    final settings = await _isarService.getSettings();
-    if (settings == null ||
-        !settings.continueLastPlayback ||
-        settings.lastPlayedSongId == null) {
-      return;
-    }
-
-    final lastSong = await _isarService.getSongById(settings.lastPlayedSongId!);
-    if (lastSong == null) return;
-
-    // Get the source queue based on source type
-    List<SongModel> queue = [];
-    int index = 0;
-
-    switch (settings.lastPlaybackSource) {
-      case 0: // allSongs
-        queue = await _isarService.getAllSongs();
-        index = queue.indexWhere((s) => s.id == lastSong.id);
-        break;
-      case 1: // album
-        if (settings.lastPlaybackSourceId != null) {
-          queue =
-              await _isarService.getAlbumSongs(settings.lastPlaybackSourceId!);
-          index = queue.indexWhere((s) => s.id == lastSong.id);
-        }
-        break;
-      case 2: // playlist
-        if (settings.lastPlaybackSourceId != null) {
-          queue = await _isarService
-              .getPlaylistSongs(settings.lastPlaybackSourceId!);
-          index = queue.indexWhere((s) => s.id == lastSong.id);
-        }
-        break;
-    }
-
-    if (queue.isNotEmpty && index >= 0) {
-      final lastPlaybackSource = settings.lastPlaybackSource ?? 0;
-      await _playQueue(
-        songs: queue,
-        initialIndex: index,
-        source: PlaybackSource.values[lastPlaybackSource],
-        sourceId: settings.lastPlaybackSourceId,
-      );
-
-      // Restore position
-      if (settings.lastPlaybackPosition != null &&
-          settings.lastPlaybackPosition! > 0) {
-        await _audioPlayerService.seekTo(
-          Duration(milliseconds: settings.lastPlaybackPosition!),
-        );
-      }
-
-      // If was playing, resume
-      if (settings.wasPlaying) {
-        await _audioPlayerService.resume();
-      }
-    }
-  }
-
-  // =============================================
-  // 🔄 همگام‌سازی با پخش‌کننده Background (برای resume از background)
-  // =============================================
-  Future<void> syncWithBackground() async {
-    dev.log('🔄 syncWithBackground called');
-
-    // بررسی اینکه آیا در audio_service چیزی در حال پخش است
-    final currentIdx = _audioPlayerService.currentIndex;
-    final isPlaying = _audioPlayerService.isPlaying;
-    final queueLen = _audioPlayerService.sequenceLength;
-
-    dev.log(
-        '🔄 Background state: currentIndex=$currentIdx, isPlaying=$isPlaying, queueLen=$queueLen');
-
-    // اگر در background چیزی پخش می‌شود، همگام‌سازی کن
-    if (currentIdx != null && currentIdx >= 0 && queueLen > 0) {
-      bool needsSync = false;
-
-      // چک 1: state خالی است
-      if (state.currentQueue.isEmpty) {
-        dev.log('🔄 State queue is empty');
-        needsSync = true;
-      }
-      // چک 2: currentIndex تغییر کرده
-      else if (state.currentIndex != currentIdx) {
-        dev.log(
-            '🔄 currentIndex changed: ${state.currentIndex} -> $currentIdx');
-        needsSync = true;
-      }
-      // چک 3: صف stale است (instance‌ها از دیتابیس reload شده‌اند، IDها فرق دارند)
-      else if (state.currentQueue.length == queueLen &&
-          currentIdx < state.currentQueue.length) {
-        final bgSongId = state.currentQueue[currentIdx].id;
-        // اگر آهنگ در حال پخش در صف state با آهنگ در دیتابیس متفاوت است (ID فرق دارد)، stale است
-        // چون rescanMusicProvider باعث می‌شود instance‌های جدید با IDهای جدید ساخته شوند
-        final settings = await _isarService.getSettings();
-        if (settings != null &&
-            settings.lastPlaybackSource != null &&
-            settings.lastPlaybackSourceId != null) {
-          List<SongModel> freshQueue = [];
-          switch (settings.lastPlaybackSource!) {
-            case 0:
-              freshQueue = await _isarService.getAllSongs();
-              break;
-            case 1:
-              freshQueue = await _isarService
-                  .getAlbumSongs(settings.lastPlaybackSourceId!);
-              break;
-            case 2:
-              freshQueue = await _isarService
-                  .getPlaylistSongs(settings.lastPlaybackSourceId!);
-              break;
-          }
-          if (freshQueue.length == queueLen && currentIdx < freshQueue.length) {
-            final freshSongId = freshQueue[currentIdx].id;
-            if (bgSongId != freshSongId) {
-              dev.log(
-                  '🔄 Queue is stale: oldId=$bgSongId, freshId=$freshSongId');
-              needsSync = true;
-            }
-          }
-        }
-      }
-
-      if (needsSync) {
-        dev.log('🔄 Restoring queue from database...');
-
-        // باید صف را از دیتابیس بازسازی کنیم بر اساس منبع ذخیره شده
-        final settings = await _isarService.getSettings();
-        if (settings != null &&
-            settings.lastPlaybackSource != null &&
-            settings.lastPlaybackSourceId != null) {
-          List<SongModel> queue = [];
-          int index = currentIdx;
-
-          switch (settings.lastPlaybackSource!) {
-            case 0: // allSongs
-              queue = await _isarService.getAllSongs();
-              break;
-            case 1: // album
-              queue = await _isarService
-                  .getAlbumSongs(settings.lastPlaybackSourceId!);
-              break;
-            case 2: // playlist
-              queue = await _isarService
-                  .getPlaylistSongs(settings.lastPlaybackSourceId!);
-              break;
-          }
-
-          if (queue.isNotEmpty && index < queue.length) {
-            // State را آپدیت کنیم بدون اینکه دوباره پخش شروع کنیم
-            state = state.copyWith(
-              currentQueue: queue,
-              currentIndex: index,
-              currentSong: queue[index],
-              source: PlaybackSource.values[settings.lastPlaybackSource!],
-              sourceId: settings.lastPlaybackSourceId,
-              isPlaying: isPlaying,
-              position: _audioPlayerService.position,
-              duration: _audioPlayerService.duration ?? Duration.zero,
-            );
-
-            // متادیتای نوتیفیکیشن را هم آپدیت کنیم
-            _audioPlayerService.setCurrentMediaItem(queue[index]);
-            dev.log(
-                '🔄 Synced Riverpod state with background: song="${queue[index].title}" (id=${queue[index].id})');
-          }
-        }
-      } else {
-        dev.log('🔄 State already in sync');
-      }
-    }
-
-    // اگر restoreLastSession فعال است اما sync بالا کار نکرد (cold start)، آن را امتحان کن
-    if (state.currentQueue.isEmpty) {
-      await restoreLastSession();
-    }
-  }
-
-  // =============================================
-  // 💾 ذخیره جلسه فعلی برای بازیابی بعدی
-  // =============================================
-  Future<void> _saveLastSession(SongModel song) async {
-    final settings = await _isarService.getSettings();
-    if (settings == null) return;
-
-    settings.lastPlayedSongId = song.id;
-    settings.lastPlaybackSource = PlaybackSource.values.indexOf(state.source);
-    settings.lastPlaybackSourceId = state.sourceId;
-    settings.lastPlaybackPosition = state.position.inMilliseconds;
-    settings.wasPlaying = state.isPlaying;
-
-    await _isarService.saveSettings(settings);
-  }
-
-  // =============================================
-  // ⏯️ پخش/توقف
-  // =============================================
-  Future<void> togglePlayPause() async {
-    if (state.isPlaying) {
-      await _audioPlayerService.pause();
-    } else {
-      await _audioPlayerService.resume();
-    }
-  }
-
-  // =============================================
-  // ⏩ Seek
-  // =============================================
-  Future<void> seekTo(Duration position) async {
-    await _audioPlayerService.seekTo(position);
-  }
-
-  // =============================================
-  // ⏭️ بعدی - فقط در صف فعلی
-  // =============================================
-  Future<void> next() async {
-    await _audioPlayerService.next();
-  }
-
-  // =============================================
-  // ⏮️ قبلی - فقط در صف فعلی
-  // =============================================
-  Future<void> previous() async {
-    await _audioPlayerService.previous();
-  }
-
-  // =============================================
-  // 🔀 Shuffle - فقط صف فعلی
-  // =============================================
-  Future<void> toggleShuffle() async {
-    final newShuffleValue = !state.shuffleEnabled;
-
-    if (newShuffleValue) {
-      await _audioPlayerService.setRepeat(LoopMode.off);
-    }
-
-    await _audioPlayerService.setShuffle(newShuffleValue);
-    await _saveSettings();
-  }
-
-  // =============================================
-  // 🔀 تنظیم مستقیم Shuffle - از تنظیمات
-  // =============================================
-  Future<void> setShuffleEnabled(bool enabled) async {
-    if (enabled) {
-      await _audioPlayerService.setRepeat(LoopMode.off);
-    }
-
-    await _audioPlayerService.setShuffle(enabled);
-    await _saveSettings();
-  }
-
-  // =============================================
-  // 🔁 Repeat
-  // =============================================
-  Future<void> toggleRepeat() async {
-    final nextMode = switch (state.repeatMode) {
-      0 => LoopMode.all,
-      1 => LoopMode.one,
-      2 => LoopMode.off,
-      _ => LoopMode.off,
-    };
-
-    if (nextMode != LoopMode.off) {
-      await _audioPlayerService.setShuffle(false);
-    }
-
-    await _audioPlayerService.setRepeat(nextMode);
-    await _saveSettings();
-  }
-
-  // =============================================
-  // 🔁 تنظیم مستقیم Repeat - از تنظیمات
-  // =============================================
-  Future<void> setRepeatMode(int mode) async {
-    final loopMode = switch (mode) {
-      0 => LoopMode.off,
-      1 => LoopMode.all,
-      2 => LoopMode.one,
-      _ => LoopMode.off,
-    };
-
-    if (loopMode != LoopMode.off) {
-      await _audioPlayerService.setShuffle(false);
-    }
-
-    await _audioPlayerService.setRepeat(loopMode);
-    await _saveSettings();
-  }
-
-  // =============================================
-  // ⏹️ توقف کامل
-  // =============================================
-  Future<void> stopAndClear() async {
-    await _audioPlayerService.stopAndClearService();
-    state = PlayerState.initial();
-  }
-}
-
-class PlayerState {
+class CurrentPlayerState {
   final SongModel? currentSong;
-  final List<SongModel> currentQueue;
+  final List<SongModel> playlist;
   final int currentIndex;
-  final PlaybackSource source;
-  final int? sourceId;
   final bool isPlaying;
   final Duration position;
   final Duration duration;
-  final bool shuffleEnabled;
-  final int repeatMode;
+  final bool isShuffle;
+  final LoopMode loopMode;
+  final Duration? sleepRemaining;
+  final String? errorMessage;
 
-  const PlayerState({
+  const CurrentPlayerState({
     this.currentSong,
-    this.currentQueue = const [],
+    this.playlist = const [],
     this.currentIndex = 0,
-    this.source = PlaybackSource.allSongs,
-    this.sourceId,
     this.isPlaying = false,
     this.position = Duration.zero,
     this.duration = Duration.zero,
-    this.shuffleEnabled = false,
-    this.repeatMode = 0,
+    this.isShuffle = false,
+    this.loopMode = LoopMode.off,
+    this.sleepRemaining,
+    this.errorMessage,
   });
 
-  const PlayerState.initial()
-      : currentSong = null,
-        currentQueue = const [],
-        currentIndex = 0,
-        source = PlaybackSource.allSongs,
-        sourceId = null,
-        isPlaying = false,
-        position = Duration.zero,
-        duration = Duration.zero,
-        shuffleEnabled = false,
-        repeatMode = 0;
-
-  PlayerState copyWith({
+  CurrentPlayerState copyWith({
     SongModel? currentSong,
-    List<SongModel>? currentQueue,
+    List<SongModel>? playlist,
     int? currentIndex,
-    PlaybackSource? source,
-    int? sourceId,
     bool? isPlaying,
     Duration? position,
     Duration? duration,
-    bool? shuffleEnabled,
-    int? repeatMode,
+    bool? isShuffle,
+    LoopMode? loopMode,
+    Duration? sleepRemaining,
+    String? errorMessage,
+    bool clearCurrentSong = false,
+    bool clearSleepRemaining = false,
+    bool clearError = false,
   }) {
-    return PlayerState(
-      currentSong: currentSong ?? this.currentSong,
-      currentQueue: currentQueue ?? this.currentQueue,
+    return CurrentPlayerState(
+      currentSong: clearCurrentSong ? null : (currentSong ?? this.currentSong),
+      playlist: playlist ?? this.playlist,
       currentIndex: currentIndex ?? this.currentIndex,
-      source: source ?? this.source,
-      sourceId: sourceId ?? this.sourceId,
       isPlaying: isPlaying ?? this.isPlaying,
       position: position ?? this.position,
       duration: duration ?? this.duration,
-      shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
-      repeatMode: repeatMode ?? this.repeatMode,
+      isShuffle: isShuffle ?? this.isShuffle,
+      loopMode: loopMode ?? this.loopMode,
+      sleepRemaining: clearSleepRemaining
+          ? null
+          : (sleepRemaining ?? this.sleepRemaining),
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
+  }
+}
+
+final playerNotifierProvider =
+    StateNotifierProvider<PlayerNotifier, CurrentPlayerState>((ref) {
+      final playerService = ref.watch(audioPlayerServiceProvider);
+      final prefs = ref.watch(sharedPrefsServiceProvider);
+      final repo = ref.watch(musicRepositoryProvider);
+      final notifier = PlayerNotifier(playerService, prefs, repo, ref);
+      return notifier;
+    });
+
+class PlayerNotifier extends StateNotifier<CurrentPlayerState> {
+  final AudioPlayerService _playerService;
+  final SharedPrefsService _prefs;
+  final MusicRepositoryImpl _repo;
+  final Ref _ref;
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
+  bool _restoredLastSession = false;
+
+  PlayerNotifier(this._playerService, this._prefs, this._repo, this._ref)
+    : super(const CurrentPlayerState()) {
+    _initStreams();
+  }
+
+  void _initStreams() {
+    _subscriptions.add(
+      _playerService.playerStateStream.listen((stateEvent) {
+        if (!mounted) return;
+        state = state.copyWith(isPlaying: stateEvent.playing);
+      }),
+    );
+
+    _subscriptions.add(
+      _playerService.positionStream.listen((pos) {
+        if (!mounted) return;
+        state = state.copyWith(position: pos);
+        if (state.currentSong != null) {
+          _prefs.setLastPlayedPositionMsDebounced(pos.inMilliseconds);
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      _playerService.durationStream.listen((dur) {
+        if (!mounted || dur == null) return;
+        state = state.copyWith(duration: dur);
+        final current = state.currentSong;
+        if (current != null &&
+            current.duration <= 0 &&
+            dur.inMilliseconds > 0) {
+          _repo.updateSongDurationIfNeeded(current.audioId, dur.inMilliseconds);
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      _playerService.shuffleModeEnabledStream.listen((isShuffle) {
+        if (!mounted) return;
+        state = state.copyWith(isShuffle: isShuffle);
+      }),
+    );
+
+    _subscriptions.add(
+      _playerService.loopModeStream.listen((loop) {
+        if (!mounted) return;
+        state = state.copyWith(loopMode: loop);
+      }),
+    );
+
+    _subscriptions.add(
+      _playerService.playlistStream.listen((playlist) {
+        if (!mounted) return;
+        state = state.copyWith(playlist: playlist);
+      }),
+    );
+
+    _subscriptions.add(
+      _playerService.currentIndexStream.listen((idx) {
+        if (!mounted || idx == null) return;
+        final list = state.playlist;
+        if (idx >= 0 && idx < list.length) {
+          final song = list[idx];
+          state = state.copyWith(currentIndex: idx, currentSong: song);
+          _prefs.setLastPlayedSongId(song.audioId);
+          _repo.recordSongPlay(song.audioId);
+          _ref.invalidate(recentlyPlayedSongsProvider);
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      _playerService.sleepRemainingStream.listen((remaining) {
+        if (!mounted) return;
+        if (remaining == null) {
+          state = state.copyWith(clearSleepRemaining: true);
+          _ref.read(settingsProvider.notifier).setSleepTimer(null);
+        } else {
+          state = state.copyWith(sleepRemaining: remaining);
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      _playerService.errorStream.listen((msg) {
+        if (!mounted) return;
+        state = state.copyWith(errorMessage: msg);
+      }),
+    );
+  }
+
+  /// Restores the last played track and position at startup without auto-playing.
+  Future<void> restoreLastPlayedIfNeeded(List<SongModel> allSongs) async {
+    if (_restoredLastSession || state.currentSong != null || allSongs.isEmpty) {
+      return;
+    }
+    _restoredLastSession = true;
+
+    final lastId = _prefs.getLastPlayedSongId();
+    if (lastId == null) return;
+
+    final index = allSongs.indexWhere((s) => s.audioId == lastId);
+    if (index < 0) return;
+
+    final song = allSongs[index];
+    if (!_repo.isSongPlayable(song)) return;
+
+    final lastPosMs = _prefs.getLastPlayedPositionMs();
+    final initialPosition = lastPosMs > 0
+        ? Duration(milliseconds: lastPosMs)
+        : Duration.zero;
+
+    state = state.copyWith(
+      currentSong: song,
+      playlist: allSongs,
+      currentIndex: index,
+      position: initialPosition,
+      duration: Duration(milliseconds: song.duration),
+    );
+
+    await _playerService.setPlaylist(
+      allSongs,
+      index,
+      initialPosition: initialPosition,
+      autoPlay: false,
+    );
+  }
+
+  Future<void> playSong(SongModel song, {List<SongModel>? playlist}) async {
+    if (!_repo.isSongPlayable(song)) {
+      state = state.copyWith(
+        errorMessage: 'فایل "${song.title}" یافت نشد یا حذف شده است.',
+      );
+      return;
+    }
+
+    final list = (playlist != null && playlist.isNotEmpty) ? playlist : [song];
+    final index = list.indexWhere((s) => s.audioId == song.audioId);
+    final resolvedIndex = index >= 0 ? index : 0;
+
+    state = state.copyWith(
+      currentSong: song,
+      playlist: list,
+      currentIndex: resolvedIndex,
+      clearError: true,
+    );
+
+    await _prefs.setLastPlayedSongId(song.audioId);
+    await _prefs.setLastPlayedPositionMs(0);
+    await _repo.recordSongPlay(song.audioId);
+    _ref.invalidate(recentlyPlayedSongsProvider);
+
+    await _playerService.setPlaylist(list, resolvedIndex);
+  }
+
+  Future<void> playPause() async {
+    if (state.isPlaying) {
+      await _playerService.pause();
+    } else {
+      await _playerService.play();
+    }
+  }
+
+  Future<void> stopAndDismiss() async {
+    await _playerService.stop();
+    await _prefs.setLastPlayedPositionMs(0);
+    state = state.copyWith(
+      isPlaying: false,
+      position: Duration.zero,
+      clearCurrentSong: true,
+      clearSleepRemaining: true,
+    );
+  }
+
+  Future<void> next() async {
+    await _playerService.seekToNext();
+  }
+
+  Future<void> previous() async {
+    await _playerService.seekToPrevious();
+  }
+
+  Future<void> seek(Duration pos) async {
+    await _playerService.seek(pos);
+    await _prefs.setLastPlayedPositionMs(pos.inMilliseconds);
+  }
+
+  Future<void> toggleShuffle() async {
+    await _playerService.toggleShuffle();
+    await _ref
+        .read(settingsProvider.notifier)
+        .setShuffleEnabled(_playerService.player.shuffleModeEnabled);
+  }
+
+  Future<void> toggleLoopMode() async {
+    await _playerService.toggleLoopMode();
+    await _ref
+        .read(settingsProvider.notifier)
+        .setLoopModeIndex(_playerService.player.loopMode.index);
+  }
+
+  Future<void> toggleFavoriteForSong(int audioId) async {
+    final newFav = await _repo.toggleFavorite(audioId);
+    final updatedPlaylist = state.playlist.map((s) {
+      if (s.audioId == audioId) {
+        s.isFavorite = newFav;
+      }
+      return s;
+    }).toList();
+
+    final current = state.currentSong;
+    if (current != null && current.audioId == audioId) {
+      current.isFavorite = newFav;
+      state = state.copyWith(currentSong: current, playlist: updatedPlaylist);
+    } else {
+      state = state.copyWith(playlist: updatedPlaylist);
+    }
+
+    _ref.invalidate(songsListProvider);
+    _ref.invalidate(favoriteSongsProvider);
+  }
+
+  void updateSongMetadata(
+    int audioId, {
+    required String title,
+    required String artist,
+  }) {
+    final updatedPlaylist = state.playlist.map((s) {
+      if (s.audioId == audioId) {
+        s.title = title;
+        s.artist = artist;
+      }
+      return s;
+    }).toList();
+
+    final current = state.currentSong;
+    if (current != null && current.audioId == audioId) {
+      current.title = title;
+      current.artist = artist;
+      state = state.copyWith(currentSong: current, playlist: updatedPlaylist);
+    } else {
+      state = state.copyWith(playlist: updatedPlaylist);
+    }
+  }
+
+  void setSleepTimer(int? minutes) {
+    _playerService.setSleepTimer(minutes);
+    _ref.read(settingsProvider.notifier).setSleepTimer(minutes);
+  }
+
+  void clearError() {
+    state = state.copyWith(clearError: true);
+  }
+
+  Future<void> flushPlaybackPosition() async {
+    await _prefs.setLastPlayedPositionMs(state.position.inMilliseconds);
+  }
+
+  @override
+  void dispose() {
+    for (final sub in _subscriptions) {
+      sub.cancel();
+    }
+    _subscriptions.clear();
+    super.dispose();
   }
 }

@@ -1,3 +1,4 @@
+
 allprojects {
     repositories {
         google()
@@ -5,24 +6,28 @@ allprojects {
     }
 }
 
-subprojects {
-    // Force AGP 8.x for all subprojects
-    project.plugins.withId("com.android.library") {
-        val ext = project.extensions.getByType<com.android.build.gradle.LibraryExtension>()
-        ext.compileSdk = 34
-    }
-}
-
+// Shared build directory
 val newBuildDir: Directory =
     rootProject.layout.buildDirectory
         .dir("../../build")
         .get()
+
 rootProject.layout.buildDirectory.value(newBuildDir)
 
 subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+
+// Ensure Android library modules use a compatible compile SDK
+subprojects {
+    project.plugins.withId("com.android.library") {
+        extensions.configure<com.android.build.gradle.LibraryExtension> {
+            compileSdk = 34
+        }
+    }
+}
+
 subprojects {
     project.evaluationDependsOn(":app")
 }

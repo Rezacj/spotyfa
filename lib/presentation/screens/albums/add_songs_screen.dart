@@ -1,210 +1,132 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_text_styles.dart';
-import '../../../data/models/album_model.dart';
-import '../../../data/models/song_model.dart';
-import '../../providers/music_providers.dart';
+import 'package:spotyfa/core/theme/app_colors.dart';
+import 'package:spotyfa/core/theme/app_text_styles.dart';
+import 'package:spotyfa/core/utils/artwork_cache.dart';
+import 'package:spotyfa/data/models/album_model.dart';
+import 'package:spotyfa/data/repositories/music_repository_impl.dart';
+import 'package:spotyfa/presentation/providers/music_providers.dart';
 
 class AddSongsScreen extends ConsumerStatefulWidget {
   final AlbumModel album;
-  final List<SongModel> existingSongs;
 
-  const AddSongsScreen({
-    super.key,
-    required this.album,
-    this.existingSongs = const [],
-  });
+  const AddSongsScreen({super.key, required this.album});
 
   @override
   ConsumerState<AddSongsScreen> createState() => _AddSongsScreenState();
 }
 
 class _AddSongsScreenState extends ConsumerState<AddSongsScreen> {
-  final TextEditingController _searchController = TextEditingController();
-  late List<SongModel> _selectedSongs;
+  late Set<int> _selectedSongIds;
 
   @override
   void initState() {
     super.initState();
-    _selectedSongs = List.from(widget.existingSongs);
+    _selectedSongIds = Set<int>.from(widget.album.songIds);
   }
 
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
+  Future<void> _saveSelection() async {
+    widget.album.songIds = _selectedSongIds.toList();
+    await ref.read(musicRepositoryProvider).updateAlbum(widget.album);
+    ref.invalidate(albumsListProvider);
+
+    if (!mounted) return;
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final songsAsync = ref.watch(allSongsProvider);
+    final songsAsync = ref.watch(songsListProvider);
+    final isEn = ref.watch(settingsProvider).localeCode == 'en';
 
     return Scaffold(
-      backgroundColor: AppColors.secondary,
+      backgroundColor: AppColors.background,
       appBar: AppBar(
-        backgroundColor: AppColors.secondary,
-        leading: GestureDetector(
-          onTap: () => Navigator.pop(context),
-          child: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 20,
-            color: AppColors.textPrimary,
-          ),
-        ),
         title: Text(
-          'افزودن آهنگ',
-          style: AppTextStyles.headline4,
+          isEn
+              ? 'Add to ${widget.album.name}'
+              : 'افزودن به ${widget.album.name}',
+          style: AppTextStyles.titleMedium,
         ),
         actions: [
           TextButton(
-            onPressed: () {
-              Navigator.pop(context, _selectedSongs);
-            },
+            onPressed: _saveSelection,
             child: Text(
-              'تایید (${_selectedSongs.length})',
-              style: AppTextStyles.button.copyWith(
+              isEn ? 'Save' : 'ثبت',
+              style: const TextStyle(
                 color: AppColors.primary,
+                fontWeight: FontWeight.bold,
               ),
             ),
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Container(
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: AppColors.tertiary,
-                borderRadius: BorderRadius.circular(20),
+      body: songsAsync.when(
+        data: (songs) {
+          if (songs.isEmpty) {
+            return Center(
+              child: Text(
+                isEn
+                    ? 'No songs found in library.'
+                    : 'هیچ آهنگی در کتابخانه وجود ندارد.',
+                style: AppTextStyles.bodyMedium,
               ),
-              child: TextField(
-                controller: _searchController,
-                style: AppTextStyles.body2,
-                decoration: InputDecoration(
-                  hintText: 'جستجوی آهنگ...',
-                  hintStyle: AppTextStyles.body2Secondary,
-                  border: InputBorder.none,
-                  isDense: true,
-                ),
-                onChanged: (value) {
-                  setState(() {});
-                },
-              ),
-            ),
-          ),
-          Expanded(
-            child: songsAsync.when(
-              data: (songs) {
-                final filteredSongs = _searchController.text.isEmpty
-                    ? songs
-                    : songs
-                        .where((song) =>
-                            song.title.contains(_searchController.text) ||
-                            song.artist.contains(_searchController.text))
-                        .toList();
-
-                if (filteredSongs.isEmpty) {
-                  return const Center(child: Text('آهنگی پیدا نشد!'));
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: filteredSongs.length,
-                  itemBuilder: (context, index) {
-                    return _buildSongTile(filteredSongs[index]);
-                  },
-                );
-              },
-              loading: () => const Center(
-                child: CircularProgressIndicator(color: AppColors.primary),
-              ),
-              error: (error, stack) => Center(child: Text('خطا: $error')),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSongTile(SongModel song) {
-    final isSelected = _selectedSongs.any((s) => s.id == song.id);
-
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          if (isSelected) {
-            _selectedSongs.removeWhere((s) => s.id == song.id);
-          } else {
-            _selectedSongs.add(song);
+            );
           }
-        });
-      },
-      child: Container(
-        height: 56,
-        margin: const EdgeInsets.only(bottom: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.primary.withOpacity(0.1)
-              : AppColors.tertiary,
-          borderRadius: BorderRadius.circular(8),
-          border: isSelected
-              ? Border.all(
-                  color: AppColors.primary.withOpacity(0.3),
-                  width: 1,
-                )
-              : null,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                color: isSelected ? AppColors.primary : Colors.transparent,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color:
-                      isSelected ? AppColors.primary : AppColors.textTertiary,
-                  width: 1,
+          return ListView.builder(
+            itemCount: songs.length,
+            itemBuilder: (context, index) {
+              final song = songs[index];
+              final isSelected = _selectedSongIds.contains(song.audioId);
+
+              return CheckboxListTile(
+                activeColor: AppColors.primary,
+                checkColor: Colors.black,
+                value: isSelected,
+                secondary: ArtworkCache.buildArtwork(
+                  song.audioId,
+                  uri: song.uri,
+                  title: song.title,
+                  artist: song.artist,
+                  quality: ArtworkQuality.thumbnail,
+                  size: 44,
+                  borderRadius: 8,
                 ),
-              ),
-              child: isSelected
-                  ? const Icon(
-                      Icons.check_rounded,
-                      size: 16,
-                      color: AppColors.textPrimary,
-                    )
-                  : null,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    song.title,
-                    style: AppTextStyles.songTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    song.artist,
-                    style: AppTextStyles.songArtist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-          ],
+                title: Text(
+                  song.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.bodyLarge,
+                ),
+                subtitle: Text(
+                  '${song.artist} • ${song.album}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption,
+                ),
+                onChanged: (val) {
+                  setState(() {
+                    if (val == true) {
+                      _selectedSongIds.add(song.audioId);
+                    } else {
+                      _selectedSongIds.remove(song.audioId);
+                    }
+                  });
+                },
+              );
+            },
+          );
+        },
+        loading: () => const Center(
+          child: CircularProgressIndicator(color: AppColors.primary),
+        ),
+        error: (_, __) => Center(
+          child: Text(
+            isEn
+                ? 'Could not load songs.'
+                : 'امکان بارگذاری آهنگ‌ها وجود ندارد.',
+            style: AppTextStyles.bodyMedium,
+          ),
         ),
       ),
     );

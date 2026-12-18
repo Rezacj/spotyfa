@@ -1,13 +1,17 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../../../core/constants/app_constants.dart';
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_text_styles.dart';
-import '../../../data/datasources/local/isar_service.dart';
-import '../../../data/models/settings_model.dart';
-import '../../providers/music_providers.dart';
-import '../../providers/player_providers.dart';
+import 'package:spotyfa/core/theme/app_colors.dart';
+import 'package:spotyfa/core/theme/app_text_styles.dart';
+import 'package:spotyfa/core/utils/responsive.dart';
+import 'package:spotyfa/data/repositories/music_repository_impl.dart';
+import 'package:spotyfa/presentation/providers/music_providers.dart';
+import 'package:spotyfa/presentation/providers/player_providers.dart';
+import 'package:spotyfa/presentation/providers/transfer_providers.dart';
+import 'package:spotyfa/presentation/screens/equalizer/equalizer_screen.dart';
+import 'package:spotyfa/presentation/screens/permission/permission_screen.dart';
+import 'package:spotyfa/presentation/screens/settings/local_transfer_screen.dart';
+import 'package:spotyfa/presentation/widgets/glass_surface.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -17,674 +21,731 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  SettingsModel? _settings;
   bool _isScanning = false;
-  final TextEditingController _folderController = TextEditingController();
+  bool _isImporting = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _loadSettings();
-  }
+  Future<void> _rescanLibrary() async {
+    if (_isScanning) return;
+    setState(() => _isScanning = true);
+    final isEn = ref.read(settingsProvider).localeCode == 'en';
 
-  @override
-  void dispose() {
-    _folderController.dispose();
-    super.dispose();
-  }
-
-  // =============================================
-  // 📥 بارگذاری تنظیمات
-  // =============================================
-  Future<void> _loadSettings() async {
-    final settings = await ref.read(isarServiceProvider).getSettings();
-    if (mounted) {
-      setState(() {
-        _settings = settings;
-      });
+    try {
+      final songs = await ref
+          .read(musicRepositoryProvider)
+          .syncDeviceSongs(force: true);
+      ref.invalidate(songsListProvider);
+      ref.invalidate(artistsListProvider);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isEn
+                ? '${songs.length} songs found in your library.'
+                : '${songs.length} آهنگ در کتابخانه بررسی و به‌روزرسانی شد.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isEn
+                ? 'Could not scan storage. Please check audio permission.'
+                : 'امکان اسکن حافظه وجود ندارد. دسترسی صدا را بررسی کنید.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isScanning = false);
     }
   }
 
-  // =============================================
-  // 💾 ذخیره امن تنظیمات - همیشه آخرین کپی از Isar
-  // =============================================
-  Future<void> _updateSetting(void Function(SettingsModel) updater) async {
-    final isarService = ref.read(isarServiceProvider);
-    final settings = await isarService.getSettings();
-    if (settings == null) return;
+  Future<void> _importLocalFiles() async {
+    if (_isImporting) return;
+    setState(() => _isImporting = true);
+    final isEn = ref.read(settingsProvider).localeCode == 'en';
 
-    updater(settings);
-    await isarService.saveSettings(settings);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.audio,
+        allowMultiple: true,
+      );
+      if (result == null || result.files.isEmpty) {
+        return;
+      }
 
-    if (mounted) {
-      setState(() {
-        _settings = settings;
-      });
+      final paths = result.files
+          .map((f) => f.path)
+          .whereType<String>()
+          .toList();
+
+      final addedCount = await ref
+          .read(musicRepositoryProvider)
+          .importLocalAudioFiles(paths);
+      ref.invalidate(songsListProvider);
+      ref.invalidate(artistsListProvider);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            addedCount > 0
+                ? (isEn
+                      ? '$addedCount new song(s) added to library.'
+                      : '$addedCount آهنگ جدید به کتابخانه اضافه شد.')
+                : (isEn
+                      ? 'Selected files are already in your library.'
+                      : 'فایل‌های انتخاب‌شده از قبل در کتابخانه وجود دارند.'),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isEn
+                ? 'Could not import selected audio files.'
+                : 'امکان افزودن فایل‌های انتخاب‌شده وجود ندارد.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      try {
+        await FilePicker.platform.clearTemporaryFiles();
+      } catch (_) {}
+      if (mounted) setState(() => _isImporting = false);
     }
+  }
+
+  Future<void> _editUserName() async {
+    final settings = ref.read(settingsProvider);
+    final isEn = settings.localeCode == 'en';
+    final controller = TextEditingController(text: settings.userName);
+
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (ctx) => GlassDialog(
+        title: Text(
+          isEn ? 'Your Name' : 'نام شما',
+          style: AppTextStyles.titleLarge,
+        ),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: InputDecoration(
+            hintText: isEn ? 'Enter your name' : 'نام خود را بنویسید...',
+            hintStyle: const TextStyle(color: AppColors.textMuted),
+            filled: true,
+            fillColor: AppColors.surface,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: AppColors.primary),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(
+              isEn ? 'Cancel' : 'انصراف',
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.black,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: Text(isEn ? 'Save' : 'ذخیره'),
+          ),
+        ],
+      ),
+    );
+
+    controller.dispose();
+    if (updated != null && updated.isNotEmpty) {
+      await ref.read(settingsProvider.notifier).setUserName(updated);
+    }
+  }
+
+  void _openLocalTransferScreen() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const LocalTransferScreen()));
   }
 
   @override
   Widget build(BuildContext context) {
-    final settings = _settings;
-
-    if (settings == null) {
-      return const Scaffold(
-        backgroundColor: AppColors.secondary,
-        body: Center(
-          child: CircularProgressIndicator(color: AppColors.primary),
-        ),
-      );
-    }
+    final settings = ref.watch(settingsProvider);
+    final sleepRemaining = ref.watch(
+      playerNotifierProvider.select((s) => s.sleepRemaining),
+    );
+    final transferHosting = ref.watch(
+      localTransferNotifierProvider.select((s) => s.isHosting),
+    );
+    final songsCount = ref.watch(songsListProvider).valueOrNull?.length ?? 0;
+    final albumsCount = ref.watch(albumsListProvider).valueOrNull?.length ?? 0;
+    final isEn = settings.localeCode == 'en';
+    final responsive = ResponsiveLayout.of(context);
+    final compact = responsive.isSmallPhone;
 
     return Scaffold(
-      backgroundColor: AppColors.secondary,
-      appBar: AppBar(
-        backgroundColor: AppColors.secondary,
-        leading: GestureDetector(
-          onTap: () => Navigator.pop(context),
-          child: const Icon(
-            Icons.arrow_back_ios_new_rounded,
-            size: 20,
-            color: AppColors.textPrimary,
+      backgroundColor: Colors.transparent,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: responsive.isDesktop ? 820 : 680,
           ),
-        ),
-        title: Text('تنظیمات', style: AppTextStyles.headline4),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.only(left: 16, right: 16, bottom: 180),
-        children: [
-          _buildSectionTitle('پخش موسیقی'),
-          _buildMusicSection(settings),
-          _buildSectionTitle('کتابخانه'),
-          _buildLibrarySection(settings),
-          _buildSectionTitle('ظاهر'),
-          _buildAppearanceSection(settings),
-          _buildSectionTitle('درباره'),
-          _buildAboutSection(settings),
-        ],
-      ),
-    );
-  }
-
-  // =============================================
-  // 🎵 بخش پخش موسیقی
-  // =============================================
-  Widget _buildMusicSection(SettingsModel settings) {
-    return _buildSectionCard(
-      Column(
-        children: [
-          // حالت تکرار
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.repeat_rounded,
-                  size: 20,
-                  color: AppColors.textSecondary,
-                ),
-                const SizedBox(width: 12),
-                Text('حالت تکرار', style: AppTextStyles.body2),
-              ],
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              responsive.horizontalPadding,
+              compact ? 12 : 16,
+              responsive.horizontalPadding,
+              responsive.bottomClearance,
             ),
-          ),
-          _buildRepeatSelector(),
-          Divider(color: AppColors.surface, height: 1),
-          _buildSwitchTile(
-            icon: Icons.shuffle_rounded,
-            label: 'پخش تصادفی پیش‌فرض',
-            value: ref.watch(
-              playerProvider.select((s) => s.shuffleEnabled),
-            ),
-            onChanged: (value) {
-              ref.read(playerProvider.notifier).setShuffleEnabled(value);
-              _loadSettings();
-            },
-          ),
-          Divider(color: AppColors.surface, height: 1),
-          _buildSwitchTile(
-            icon: Icons.history_rounded,
-            label: 'ادامه از آخرین آهنگ',
-            value: settings.continueLastPlayback,
-            onChanged: (value) {
-              _updateSetting((s) => s.continueLastPlayback = value);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =============================================
-  // 🔁 انتخابگر حالت تکرار
-  // =============================================
-  Widget _buildRepeatSelector() {
-    final repeatMode = ref.watch(playerProvider.select((s) => s.repeatMode));
-    const labels = ['خاموش', 'همه', 'یکی'];
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      child: Row(
-        children: List.generate(3, (index) {
-          final selected = repeatMode == index;
-
-          return Expanded(
-            child: GestureDetector(
-              onTap: () {
-                ref.read(playerProvider.notifier).setRepeatMode(index);
-                _loadSettings();
-              },
-              child: Container(
-                margin: EdgeInsetsDirectional.only(end: index < 2 ? 8 : 0),
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: selected ? AppColors.primary : AppColors.surface,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  labels[index],
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.buttonSmall.copyWith(
-                    color: selected
-                        ? AppColors.textPrimary
-                        : AppColors.textSecondary,
-                  ),
-                ),
+            children: [
+              Text(
+                isEn ? 'Settings' : 'تنظیمات',
+                style: compact
+                    ? AppTextStyles.titleLarge.copyWith(fontSize: 20)
+                    : AppTextStyles.displayMedium,
               ),
-            ),
-          );
-        }),
-      ),
-    );
-  }
-
-
-  // =============================================
-  // 📚 بخش کتابخانه
-  // =============================================
-  Widget _buildLibrarySection(SettingsModel settings) {
-    return _buildSectionCard(
-      Column(
-        children: [
-          _buildSwitchTile(
-            icon: Icons.sync_rounded,
-            label: 'اسکن خودکار',
-            value: settings.autoScan,
-            onChanged: (value) {
-              _updateSetting((s) => s.autoScan = value);
-            },
-          ),
-          Divider(color: AppColors.surface, height: 1),
-          _buildActionTile(
-            icon: Icons.refresh_rounded,
-            label: 'اسکن دستی',
-            trailing: _isScanning
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      color: AppColors.primary,
-                      strokeWidth: 2,
-                    ),
-                  )
-                : const Icon(
-                    Icons.chevron_left_rounded,
-                    color: AppColors.textTertiary,
-                  ),
-            onTap: _isScanning ? null : _manualScan,
-          ),
-          Divider(color: AppColors.surface, height: 1),
-          _buildSortTile(settings),
-          Divider(color: AppColors.surface, height: 1),
-          _buildActionTile(
-            icon: Icons.folder_off_rounded,
-            label: 'پوشه‌های نادیده گرفته شده',
-            subtitle: settings.excludedFolders.isEmpty
-                ? null
-                : '${settings.excludedFolders.length} پوشه',
-            trailing: const Icon(
-              Icons.chevron_left_rounded,
-              color: AppColors.textTertiary,
-            ),
-            onTap: _showExcludedFolders,
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =============================================
-  // 🔽 مرتب‌سازی پیش‌فرض
-  // =============================================
-  Widget _buildSortTile(SettingsModel settings) {
-    const sortLabels = ['نام', 'خواننده', 'تاریخ'];
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.sort_rounded,
-            size: 20,
-            color: AppColors.textSecondary,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text('مرتب‌سازی پیش‌فرض', style: AppTextStyles.body2),
-          ),
-          DropdownButton<int>(
-            value: settings.sortOrder.clamp(0, 2),
-            dropdownColor: AppColors.elevated,
-            style: AppTextStyles.body2Secondary,
-            underline: const SizedBox.shrink(),
-            items: List.generate(3, (index) {
-              return DropdownMenuItem<int>(
-                value: index,
-                child: Text(sortLabels[index]),
-              );
-            }),
-            onChanged: (value) {
-              if (value != null) {
-                _updateSetting((s) => s.sortOrder = value);
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =============================================
-  // 🎨 بخش ظاهر
-  // =============================================
-  Widget _buildAppearanceSection(SettingsModel settings) {
-    return _buildSectionCard(
-      Column(
-        children: [
-          _buildSwitchTile(
-            icon: Icons.lyrics_rounded,
-            label: 'نمایش متن آهنگ',
-            value: settings.showLyrics,
-            onChanged: (value) {
-              _updateSetting((s) => s.showLyrics = value);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  // =============================================
-  // ℹ️ بخش درباره
-  // =============================================
-  Widget _buildAboutSection(SettingsModel settings) {
-    return _buildSectionCard(
-      Column(
-        children: [
-          _buildActionTile(
-            icon: Icons.info_outline_rounded,
-            label: 'نسخه برنامه',
-            subtitle: AppConstants.appVersion,
-            onTap: () {},
-          ),
-          Divider(color: AppColors.surface, height: 1),
-          _buildActionTile(
-            icon: Icons.privacy_tip_rounded,
-            label: 'حریم خصوصی',
-            trailing: const Icon(
-              Icons.chevron_left_rounded,
-              color: AppColors.textTertiary,
-            ),
-            onTap: _showPrivacy,
-          ),
-          Divider(color: AppColors.surface, height: 1),
-          _buildActionTile(
-            icon: Icons.help_outline_rounded,
-            label: 'راهنما',
-            trailing: const Icon(
-              Icons.chevron_left_rounded,
-              color: AppColors.textTertiary,
-            ),
-            onTap: _showHelp,
-          ),
-        ],
-      ),
-    );
-  }
-
-
-  // =============================================
-  // 🏷️ عنوان بخش
-  // =============================================
-  Widget _buildSectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 24, bottom: 8),
-      child: Text(
-        title,
-        style: AppTextStyles.caption,
-        textAlign: TextAlign.right,
-      ),
-    );
-  }
-
-  // =============================================
-  // 🃏 کارت بخش
-  // =============================================
-  Widget _buildSectionCard(Widget child) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.tertiary,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    );
-  }
-
-  // =============================================
-  // 🔘 آیتم سوییچ
-  // =============================================
-  Widget _buildSwitchTile({
-    required IconData icon,
-    required String label,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return SwitchListTile(
-      secondary: Icon(
-        icon,
-        size: 20,
-        color: AppColors.textSecondary,
-      ),
-      title: Text(label, style: AppTextStyles.body2),
-      value: value,
-      activeThumbColor: AppColors.primary,
-      onChanged: onChanged,
-    );
-  }
-
-  // =============================================
-  // 👆 آیتم اکشن
-  // =============================================
-  Widget _buildActionTile({
-    required IconData icon,
-    required String label,
-    String? subtitle,
-    Widget? trailing,
-    VoidCallback? onTap,
-  }) {
-    return ListTile(
-      onTap: onTap,
-      leading: Icon(
-        icon,
-        size: 20,
-        color: AppColors.textSecondary,
-      ),
-      title: Text(label, style: AppTextStyles.body2),
-      subtitle: subtitle != null
-          ? Text(subtitle, style: AppTextStyles.caption)
-          : null,
-      trailing: trailing,
-    );
-  }
-
-  // =============================================
-  // 🔄 اسکن دستی موسیقی
-  // =============================================
-  Future<void> _manualScan() async {
-    setState(() {
-      _isScanning = true;
-    });
-
-    try {
-      await ref.read(fullRescanProvider.future);
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('اسکن کامل موسیقی با موفقیت انجام شد!'),
-            backgroundColor: AppColors.primary,
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint('Error scanning music: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطا در اسکن موسیقی: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isScanning = false;
-        });
-      }
-    }
-  }
-
-
-  // =============================================
-  // 📁 پوشه‌های نادیده گرفته شده
-  // =============================================
-  Future<void> _showExcludedFolders() async {
-    final settings = _settings;
-    if (settings == null) return;
-
-    final folders = List<String>.from(settings.excludedFolders);
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.tertiary,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(context).viewInsets.bottom,
+              const SizedBox(height: 4),
+              Text(
+                isEn
+                    ? 'Customize playback, sound, and library'
+                    : 'شخصی‌سازی صدا، پخش و کتابخانه موسیقی',
+                style: AppTextStyles.bodyMedium,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'پوشه‌های نادیده گرفته شده',
-                      style: AppTextStyles.headline6,
+              const SizedBox(height: 20),
+
+              // Audio & Playback
+              _sectionTitle(isEn ? 'Audio & Playback' : 'صدا و پخش'),
+              _cardContainer([
+                ListTile(
+                  leading: const Icon(
+                    Icons.equalizer_rounded,
+                    color: AppColors.primary,
+                  ),
+                  title: Text(
+                    isEn ? 'Equalizer & Sound Effects' : 'اکولایزر و تنظیم صدا',
+                    style: AppTextStyles.titleMedium,
+                  ),
+                  subtitle: Text(
+                    _buildEqualizerSummary(settings, isEn),
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
                     ),
                   ),
-                  Divider(color: AppColors.surface, height: 1),
-                  // فیلد افزودن پوشه
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _folderController,
-                            style: AppTextStyles.body2,
-                            decoration: InputDecoration(
-                              hintText: 'مسیر پوشه...',
-                              hintStyle: AppTextStyles.body2Secondary,
-                              border: InputBorder.none,
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: () {
-                            final path = _folderController.text.trim();
-                            if (path.isEmpty || folders.contains(path)) return;
-
-                            _folderController.clear();
-                            folders.add(path);
-
-                            _updateSetting(
-                              (s) => s.excludedFolders = List.from(folders),
-                            );
-                            setSheetState(() {});
-                          },
-                          child: Container(
-                            width: 36,
-                            height: 36,
-                            decoration: const BoxDecoration(
-                              color: AppColors.primary,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.add_rounded,
-                              size: 20,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  trailing: const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 16,
+                    color: AppColors.textSecondary,
                   ),
-                  Divider(color: AppColors.surface, height: 1),
-                  // لیست پوشه‌ها
-                  if (folders.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'هیچ پوشه‌ای نادیده گرفته نشده!',
-                        style: AppTextStyles.body2Secondary,
-                        textAlign: TextAlign.center,
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const EqualizerScreen(),
                       ),
-                    )
-                  else
-                    Flexible(
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: folders.length,
-                        itemBuilder: (context, index) {
-                          final folder = folders[index];
-                          return ListTile(
-                            leading: const Icon(
-                              Icons.folder_rounded,
-                              size: 20,
-                              color: AppColors.textSecondary,
-                            ),
-                            title: Text(
-                              folder,
-                              style: AppTextStyles.body2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: GestureDetector(
-                              onTap: () {
-                                folders.removeAt(index);
-                                _updateSetting(
-                                  (s) =>
-                                      s.excludedFolders = List.from(folders),
-                                );
-                                setSheetState(() {});
-                              },
-                              child: const Icon(
-                                Icons.close_rounded,
-                                size: 18,
-                                color: AppColors.error,
+                    );
+                  },
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.bedtime_outlined,
+                                color: AppColors.primary,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 12),
+                              Text(
+                                isEn ? 'Sleep Timer' : 'تایمر خواب',
+                                style: AppTextStyles.titleMedium,
+                              ),
+                            ],
+                          ),
+                          if (sleepRemaining != null)
+                            Text(
+                              isEn
+                                  ? '${sleepRemaining.inMinutes + 1} min left'
+                                  : '${sleepRemaining.inMinutes + 1} دقیقه باقی‌مانده',
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          );
-                        },
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [null, 15, 30, 45, 60].map((mins) {
+                            final selected = settings.sleepTimerMinutes == mins;
+                            return Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 8),
+                              child: ChoiceChip(
+                                label: Text(
+                                  mins == null
+                                      ? (isEn ? 'Off' : 'خاموش')
+                                      : (isEn ? '$mins min' : '$mins دقیقه'),
+                                ),
+                                selected: selected,
+                                selectedColor: AppColors.primary,
+                                backgroundColor: AppColors.surfaceElevated,
+                                labelStyle: TextStyle(
+                                  color: selected
+                                      ? Colors.black
+                                      : AppColors.textSecondary,
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  fontSize: 12,
+                                ),
+                                onSelected: (_) {
+                                  ref
+                                      .read(playerNotifierProvider.notifier)
+                                      .setSleepTimer(mins);
+                                },
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(
+                                Icons.volume_up_rounded,
+                                color: AppColors.primary,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 12),
+                              Text(
+                                isEn ? 'Playback Volume' : 'میزان صدای پخش',
+                                style: AppTextStyles.titleMedium,
+                              ),
+                            ],
+                          ),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              '${(settings.playbackVolume * 100).round()}%',
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Slider(
+                          value: settings.playbackVolume.clamp(0.0, 1.0),
+                          min: 0.0,
+                          max: 1.0,
+                          onChanged: (val) {
+                            ref
+                                .read(settingsProvider.notifier)
+                                .setPlaybackVolume(val);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 20),
+
+              // Local Music Transfer Section
+              _sectionTitle(
+                isEn ? 'Local Music Transfer' : 'انتقال موسیقی در شبکه محلی',
+              ),
+              _cardContainer([
+                ListTile(
+                  key: const ValueKey('settings_local_transfer_tile'),
+                  leading: Icon(
+                    Icons.wifi_tethering_rounded,
+                    color: transferHosting
+                        ? AppColors.primary
+                        : AppColors.primary,
+                  ),
+                  title: Text(
+                    isEn ? 'Find Devices' : 'یافتن دستگاه‌ها',
+                    style: AppTextStyles.titleMedium,
+                  ),
+                  subtitle: Text(
+                    isEn
+                        ? 'Send or receive music directly over local Wi-Fi'
+                        : 'ارسال یا دریافت مستقیم آهنگ بین دو دستگاه روی یک وای‌فای',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  trailing: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      isEn ? 'Open' : 'شروع',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                  const SizedBox(height: 16),
-                ],
+                  ),
+                  onTap: _openLocalTransferScreen,
+                ),
+              ]),
+              const SizedBox(height: 20),
+
+              // Library
+              _sectionTitle(isEn ? 'Music Library' : 'کتابخانه موسیقی'),
+              _cardContainer([
+                ListTile(
+                  leading: const Icon(
+                    Icons.refresh_rounded,
+                    color: AppColors.primary,
+                  ),
+                  title: Text(
+                    isEn ? 'Rescan Device Music' : 'اسکن مجدد حافظه',
+                    style: AppTextStyles.titleMedium,
+                  ),
+                  subtitle: Text(
+                    isEn
+                        ? 'Find newly added or removed audio files'
+                        : 'جستجوی آهنگ‌های جدید یا حذف موارد پاک‌شده',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  trailing: _isScanning
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.primary,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.arrow_forward_ios_rounded,
+                          size: 16,
+                          color: AppColors.textSecondary,
+                        ),
+                  onTap: _isScanning ? null : _rescanLibrary,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(
+                    Icons.audio_file_outlined,
+                    color: AppColors.primary,
+                  ),
+                  title: Text(
+                    isEn ? 'Import Audio Files' : 'افزودن فایل صوتی از حافظه',
+                    style: AppTextStyles.titleMedium,
+                  ),
+                  subtitle: Text(
+                    isEn
+                        ? 'Add MP3, WAV, FLAC, M4A, or OGG files'
+                        : 'انتخاب مستقیم آهنگ‌ها بدون کپی اضافی',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  trailing: _isImporting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppColors.primary,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.add_circle_outline_rounded,
+                          size: 20,
+                          color: AppColors.primary,
+                        ),
+                  onTap: _isImporting ? null : _importLocalFiles,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(
+                    Icons.library_music_outlined,
+                    color: AppColors.textSecondary,
+                  ),
+                  title: Text(
+                    isEn ? 'Library Overview' : 'محتوای کتابخانه',
+                    style: AppTextStyles.titleMedium,
+                  ),
+                  trailing: Text(
+                    isEn
+                        ? '$songsCount songs • $albumsCount albums'
+                        : '$songsCount آهنگ • $albumsCount آلبوم',
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 20),
+
+              // Appearance & Language
+              _sectionTitle(isEn ? 'Appearance & Language' : 'ظاهر و زبان'),
+              _cardContainer([
+                SwitchListTile(
+                  secondary: const Icon(
+                    Icons.blur_on_rounded,
+                    color: AppColors.primary,
+                  ),
+                  title: Text(
+                    isEn ? 'Glass Effect' : 'افکت شیشه‌ای',
+                    style: AppTextStyles.titleMedium,
+                  ),
+                  subtitle: Text(
+                    isEn
+                        ? 'Frosted glass panels, navigation, cards, and sheets'
+                        : 'نمای شیشه‌ای در تمام کارت‌ها، پنجره‌ها و نوار پخش',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  activeThumbColor: AppColors.primary,
+                  value: settings.glassEffectEnabled,
+                  onChanged: (val) {
+                    ref
+                        .read(settingsProvider.notifier)
+                        .setGlassEffectEnabled(val);
+                  },
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 10,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.language_rounded,
+                            color: AppColors.primary,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            isEn ? 'App Language' : 'زبان برنامه',
+                            style: AppTextStyles.titleMedium,
+                          ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _langChip(
+                            label: 'فارسی',
+                            selected: settings.localeCode == 'fa',
+                            onTap: () => ref
+                                .read(settingsProvider.notifier)
+                                .setLocaleCode('fa'),
+                          ),
+                          const SizedBox(width: 8),
+                          _langChip(
+                            label: 'English',
+                            selected: settings.localeCode == 'en',
+                            onTap: () => ref
+                                .read(settingsProvider.notifier)
+                                .setLocaleCode('en'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 20),
+
+              // Profile & About
+              _sectionTitle(isEn ? 'Profile & Info' : 'حساب و اطلاعات'),
+              _cardContainer([
+                ListTile(
+                  leading: const Icon(
+                    Icons.person_outline_rounded,
+                    color: AppColors.primary,
+                  ),
+                  title: Text(
+                    isEn ? 'Display Name' : 'نام نمایشی',
+                    style: AppTextStyles.titleMedium,
+                  ),
+                  trailing: Text(
+                    settings.userName.isNotEmpty
+                        ? settings.userName
+                        : (isEn ? 'Set Name' : 'تنظیم نام'),
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onTap: _editUserName,
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(
+                    Icons.verified_user_outlined,
+                    color: AppColors.textSecondary,
+                  ),
+                  title: Text(
+                    isEn ? 'Audio Permissions' : 'مدیریت مجوزهای دسترسی',
+                    style: AppTextStyles.titleMedium,
+                  ),
+                  trailing: const Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 16,
+                    color: AppColors.textSecondary,
+                  ),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const PermissionScreen(),
+                      ),
+                    );
+                  },
+                ),
+              ]),
+              const SizedBox(height: 28),
+              Center(
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    'SpotyFa Music Player V1.0',
+                    style: AppTextStyles.bodySmall.copyWith(
+                      color: AppColors.textMuted,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
               ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-
-  // =============================================
-  // 🔒 حریم خصوصی
-  // =============================================
-  Future<void> _showPrivacy() async {
-    await showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.tertiary,
-        title: Text('حریم خصوصی', style: AppTextStyles.headline6),
-        content: Text(
-          'SpotyFa یک پخش‌کننده موسیقی کاملاً آفلاین است. هیچ‌کدام از '
-          'اطلاعات شما جمع‌آوری، ذخیره یا به سرور ارسال نمی‌شود. تمام '
-          'آهنگ‌ها، آلبوم‌ها و تنظیمات فقط روی دستگاه شما ذخیره می‌شوند.',
-          style: AppTextStyles.body2,
-          textAlign: TextAlign.justify,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'بستن',
-              style: AppTextStyles.button.copyWith(color: AppColors.primary),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  // =============================================
-  // ❓ راهنما
-  // =============================================
-  Future<void> _showHelp() async {
-    await showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppColors.tertiary,
-        title: Text('راهنما', style: AppTextStyles.headline6),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _helpRow('روی هر آهنگ ضربه بزنید تا پخش شود.'),
-            _helpRow(
-                'آهنگ بعدی و قبلی را از پنجره پخش یا نوتیفیکیشن کنترل کنید.'),
-            _helpRow('با لمس آیکون قلب، آهنگ را به علاقه‌مندی‌ها اضافه کنید.'),
-            _helpRow('با لمس سه نقطه، منوی آهنگ را باز کنید.'),
-            _helpRow('از بخش آلبوم‌ها می‌توانید پلی‌لیست شخصی بسازید.'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'بستن',
-              style: AppTextStyles.button.copyWith(color: AppColors.primary),
-            ),
-          ),
-        ],
-      ),
-    );
+  String _buildEqualizerSummary(dynamic settings, bool isEn) {
+    final parts = <String>[];
+    if (settings.bassEnabled) {
+      final level = settings.bassLevel as double;
+      final prefix = level > 0 ? '+' : '';
+      parts.add(
+        isEn
+            ? 'Bass $prefix${level.toStringAsFixed(0)} dB'
+            : 'باس $prefix${level.toStringAsFixed(0)} dB',
+      );
+    }
+    if (settings.vocalClarityEnabled) {
+      parts.add(isEn ? 'Vocal Clarity ON' : 'شفافیت صدا روشن');
+    }
+    if (parts.isEmpty) {
+      return isEn
+          ? '5-band EQ, Bass Boost & Vocal Clarity'
+          : 'اکولایزر، باس و شفاف‌سازی صدای خواننده';
+    }
+    return parts.join(' • ');
   }
 
-  Widget _helpRow(String text) {
+  Widget _sectionTitle(String title) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('• ', style: AppTextStyles.body2),
-          Expanded(child: Text(text, style: AppTextStyles.body2)),
-        ],
+      padding: const EdgeInsets.only(bottom: 8, right: 4, left: 4),
+      child: Text(
+        title,
+        style: AppTextStyles.bodySmall.copyWith(
+          color: AppColors.primary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _cardContainer(List<Widget> children) {
+    return GlassContainer(
+      solidColor: AppColors.surface,
+      borderRadius: BorderRadius.circular(18),
+      child: Column(children: children),
+    );
+  }
+
+  Widget _langChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : AppColors.surfaceElevated,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.border,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTextStyles.caption.copyWith(
+            color: selected ? Colors.black : AppColors.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
       ),
     );
   }
 }
-

@@ -1,6 +1,4 @@
-import 'package:isar/isar.dart';
-
-import 'song_model.dart';
+import 'package:isar_community/isar.dart';
 
 part 'album_model.g.dart';
 
@@ -8,17 +6,25 @@ part 'album_model.g.dart';
 class AlbumModel {
   Id id = Isar.autoIncrement;
 
-  @Index()
   late String name;
+  String? artist;
+  int colorIndex = 0;
+  List<int> songIds = [];
+  bool isFavoriteCollection = false;
+  DateTime createdAt = DateTime.now();
+  DateTime updatedAt = DateTime.now();
 
-  @Index()
-  late String artist;
+  AlbumModel();
 
-  String? coverPath;
-  String? artworkPath; // برای ذخیره مسیر کاور اسکن شده
-  int? year;
-
-  final songs = IsarLinks<SongModel>();
-
-  int get songCount => songs.length;
+  AlbumModel.create({
+    required this.name,
+    this.artist,
+    this.colorIndex = 0,
+    List<int>? songIds,
+    this.isFavoriteCollection = false,
+  }) {
+    this.songIds = songIds ?? [];
+    createdAt = DateTime.now();
+    updatedAt = DateTime.now();
+  }
 }

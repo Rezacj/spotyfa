@@ -1,26 +1,11 @@
-import 'package:isar/isar.dart';
-import 'song_model.dart';
-part 'artist_model.g.dart';
-
-@collection
 class ArtistModel {
-  Id id = Isar.autoIncrement;
+  final String name;
+  final int numberOfTracks;
+  final List<int> songIds;
 
-  @Index(unique: true, replace: true)
-  late String name; // نام خواننده
-
-  String? coverPath; // مسیر عکس خواننده
-  String? artworkPath; // برای ذخیره مسیر کاور اسکن شده
-
-  final songs = IsarLinks<SongModel>(); // آهنگ‌های خواننده
-
-  int get songCount => songs.length;
-
-  int get albumCount {
-    final albums = <String>{};
-    for (final song in songs) {
-      albums.add(song.album);
-    }
-    return albums.length;
-  }
+  ArtistModel({
+    required this.name,
+    required this.numberOfTracks,
+    required this.songIds,
+  });
 }

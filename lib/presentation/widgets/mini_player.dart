@@ -1,337 +1,202 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spotyfa/core/theme/app_colors.dart';
+import 'package:spotyfa/core/theme/app_text_styles.dart';
+import 'package:spotyfa/core/utils/artwork_cache.dart';
+import 'package:spotyfa/core/utils/responsive.dart';
+import 'package:spotyfa/presentation/providers/player_providers.dart';
+import 'package:spotyfa/presentation/screens/player/now_playing_screen.dart';
+import 'package:spotyfa/presentation/widgets/glass_surface.dart';
 
-import '../../core/services/artwork_service.dart';
-import '../../core/theme/app_colors.dart';
-import '../../core/theme/app_text_styles.dart';
-import '../../core/utils/artwork_resolver.dart';
-import '../../data/models/song_model.dart';
-import '../providers/player_providers.dart';
-
-class MiniPlayer extends ConsumerStatefulWidget {
-  final VoidCallback? onTap;
-
-  const MiniPlayer({
-    super.key,
-    this.onTap,
-  });
+class MiniPlayer extends ConsumerWidget {
+  const MiniPlayer({super.key});
 
   @override
-  ConsumerState<MiniPlayer> createState() => _MiniPlayerState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final song = ref.watch(playerNotifierProvider.select((s) => s.currentSong));
+    final isPlaying = ref.watch(
+      playerNotifierProvider.select((s) => s.isPlaying),
+    );
 
-class _MiniPlayerState extends ConsumerState<MiniPlayer> {
-  final ValueNotifier<double> _dragOffset = ValueNotifier(0);
-
-  @override
-  void dispose() {
-    _dragOffset.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final playerState = ref.watch(playerProvider);
-    final currentSong = playerState.currentSong;
-
-    if (currentSong == null) {
+    if (song == null) {
       return const SizedBox.shrink();
     }
 
-    return GestureDetector(
-      onTap: widget.onTap,
-      onHorizontalDragUpdate: (details) {
-        _dragOffset.value += details.delta.dx;
-      },
-      onHorizontalDragEnd: (details) {
-        final currentOffset = _dragOffset.value;
-        if (currentOffset.abs() > 100) {
-          _dragOffset.value = currentOffset > 0 ? 600 : -600;
-          Future.delayed(const Duration(milliseconds: 200), () {
-            if (mounted) {
-              ref.read(playerProvider.notifier).stopAndClear();
-              _dragOffset.value = 0;
-            }
-          });
-        } else {
-          _dragOffset.value = 0;
-        }
-      },
-      // =============================================
-      // ValueListenableBuilder فقط برای Transform
-      // =============================================
-      child: ValueListenableBuilder<double>(
-        valueListenable: _dragOffset,
-        builder: (context, offset, child) {
-          return Transform.translate(
-            offset: Offset(offset, 0),
-            child: child,
-          );
-        },
-        // =============================================
-        // کل محتوا به عنوان child - هرگز rebuild نمیشه
-        // =============================================
-        child: _buildStaticContent(currentSong, playerState),
-      ),
-    );
-  }
+    final responsive = ResponsiveLayout.of(context);
+    final compact = responsive.isSmallPhone;
 
-  // =============================================
-  // محتوای ثابت - فقط یکبار ساخته میشه
-  // =============================================
-  Widget _buildStaticContent(SongModel song, PlayerState state) {
-    return RepaintBoundary(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Container(
-          height: 64, // Added 4px for progress bar
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            color: AppColors.tertiary.withOpacity(0.85),
-            border: Border.all(
-              color: Colors.white.withOpacity(0.08),
-              width: 0.5,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withOpacity(0.15),
-                blurRadius: 12,
-                spreadRadius: -4,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Stack(
-            children: [
-              // =============================================
-              // رفلکشن بالا - خط روشن
-              // =============================================
-              Positioned(
-                top: 0,
-                left: 20,
-                right: 20,
-                child: IgnorePointer(
-                  child: Container(
-                    height: 1,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Colors.transparent,
-                          Colors.white.withOpacity(0.25),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              // =============================================
-              // نوار پیشرفت (Progress Bar) - در پایین
-              // =============================================
-              Positioned(
-                bottom: 0,
-                left: 0,
-                right: 0,
-                child: _buildProgressBar(state),
-              ),
-              // Content
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.06),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: _buildAlbumArt(song, ref),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            song.title,
-                            style: AppTextStyles.miniPlayerTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            song.artist,
-                            style: AppTextStyles.miniPlayerArtist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        ref.read(playerProvider.notifier).togglePlayPause();
-                      },
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: state.isPlaying
-                              ? AppColors.primary.withOpacity(0.15)
-                              : Colors.white.withOpacity(0.06),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          state.isPlaying
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          size: 20,
-                          color: state.isPlaying
-                              ? AppColors.primary
-                              : Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+    final card = GlassContainer(
+      margin: EdgeInsets.fromLTRB(
+        responsive.horizontalPadding,
+        0,
+        responsive.horizontalPadding,
+        compact ? 8 : 10,
       ),
-    );
-  }
-
-  // =============================================
-  // 📊 نوار پیشرفت مینی پلیر
-  // =============================================
-  Widget _buildProgressBar(PlayerState state) {
-    final progress = state.duration.inMilliseconds > 0
-        ? (state.position.inMilliseconds / state.duration.inMilliseconds).clamp(0.0, 1.0)
-        : 0.0;
-
-    return Container(
-      height: 4,
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.08),
-        borderRadius: const BorderRadius.only(
-          bottomLeft: Radius.circular(20),
-          bottomRight: Radius.circular(20),
-        ),
-      ),
-      child: Stack(
+      solidColor: AppColors.surfaceElevated,
+      glassOpacity: 0.78,
+      blurSigma: 16,
+      borderRadius: BorderRadius.circular(14),
+      boxShadow: const [
+        BoxShadow(color: Colors.black54, blurRadius: 18, offset: Offset(0, 6)),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          // پس‌زمینه
-          Container(
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              borderRadius: const BorderRadius.only(
-                bottomLeft: Radius.circular(20),
-                bottomRight: Radius.circular(20),
-              ),
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 10,
+              vertical: compact ? 6 : 8,
             ),
-          ),
-          // پیشرفت
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 16),
-            width: double.infinity,
-            child: FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: progress,
-              child: Container(
-                height: 4,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      AppColors.primary,
-                      AppColors.primary.withOpacity(0.7),
+            child: Row(
+              children: [
+                ArtworkCache.buildArtwork(
+                  song.audioId,
+                  uri: song.uri,
+                  title: song.title,
+                  artist: song.artist,
+                  quality: ArtworkQuality.thumbnail,
+                  size: compact ? 40 : 44,
+                  borderRadius: 8,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        song.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.titleMedium.copyWith(
+                          fontSize: compact ? 12 : 13,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        song.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textSecondary,
+                          fontSize: compact ? 10 : 11,
+                        ),
+                      ),
                     ],
                   ),
-                  borderRadius: BorderRadius.only(
-                    bottomLeft: Radius.circular(progress > 0.01 ? 20 : 0),
-                    bottomRight: Radius.circular(progress >= 1.0 ? 20 : 0),
-                  ),
                 ),
-              ),
+                IconButton(
+                  constraints: compact
+                      ? const BoxConstraints.tightFor(width: 34, height: 34)
+                      : null,
+                  padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
+                  icon: Icon(
+                    song.isFavorite
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    size: compact ? 18 : 20,
+                    color: song.isFavorite
+                        ? AppColors.primary
+                        : AppColors.textMuted,
+                  ),
+                  onPressed: () {
+                    ref
+                        .read(playerNotifierProvider.notifier)
+                        .toggleFavoriteForSong(song.audioId);
+                  },
+                ),
+                IconButton(
+                  constraints: compact
+                      ? const BoxConstraints.tightFor(width: 36, height: 36)
+                      : null,
+                  padding: compact ? EdgeInsets.zero : const EdgeInsets.all(8),
+                  icon: Icon(
+                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    size: compact ? 25 : 28,
+                    color: Colors.white,
+                  ),
+                  onPressed: () =>
+                      ref.read(playerNotifierProvider.notifier).playPause(),
+                ),
+              ],
             ),
           ),
+          const _MiniPlayerProgressBar(),
         ],
       ),
     );
-  }
 
-  Widget _buildAlbumArt(SongModel song, WidgetRef ref) {
-    // 1. Check disk cache first (sync - fast)
-    final diskFile = resolveArtworkFileSync(song);
-    if (diskFile != null && diskFile.existsSync()) {
-      return Image.file(
-        diskFile,
-        fit: BoxFit.cover,
-        cacheWidth: 96,
-        gaplessPlayback: true,
-        filterQuality: FilterQuality.none,
-        errorBuilder: (context, error, stack) => _placeholder(),
-      );
+    final interactive = Dismissible(
+      key: ValueKey('mini_player_${song.audioId}'),
+      direction: DismissDirection.horizontal,
+      onDismissed: (_) {
+        ref.read(playerNotifierProvider.notifier).stopAndDismiss();
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: () {
+            Navigator.of(context).push(
+              PageRouteBuilder(
+                pageBuilder: (_, __, ___) => const NowPlayingScreen(),
+                transitionsBuilder: (_, animation, __, child) {
+                  return SlideTransition(
+                    position:
+                        Tween<Offset>(
+                          begin: const Offset(0, 1),
+                          end: Offset.zero,
+                        ).animate(
+                          CurvedAnimation(
+                            parent: animation,
+                            curve: Curves.easeOutCubic,
+                          ),
+                        ),
+                    child: child,
+                  );
+                },
+              ),
+            );
+          },
+          child: card,
+        ),
+      ),
+    );
+
+    if (responsive.miniPlayerMaxWidth.isInfinite) {
+      return interactive;
     }
 
-    // 2. Not in cache - show placeholder and trigger background fetch
-    return Consumer(
-      builder: (context, ref, child) {
-        final artworkProvider = _songArtworkProvider(song);
-        final artworkAsync = ref.watch(artworkProvider);
-        return artworkAsync.when(
-          data: (file) {
-            if (file != null && file.existsSync()) {
-              return Image.file(
-                file,
-                fit: BoxFit.cover,
-                cacheWidth: 96,
-                gaplessPlayback: true,
-                filterQuality: FilterQuality.none,
-                errorBuilder: (context, error, stack) => _placeholder(),
-              );
-            }
-            return _placeholder();
-          },
-          loading: () => _placeholder(),
-          error: (error, stack) => _placeholder(),
-        );
-      },
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: responsive.miniPlayerMaxWidth),
+        child: interactive,
+      ),
     );
   }
+}
 
-  // Provider that resolves artwork - checks disk cache, fetches in background if missing
-  FutureProvider<File?> _songArtworkProvider(SongModel song) {
-    return FutureProvider<File?>((ref) async {
-      final artworkService = ref.watch(artworkServiceProvider);
-      
-      // First check if already cached on disk (async check)
-      if (song.albumId != null) {
-        final cached = await ArtworkService.getCachedArtworkFile(song.albumId!);
-        if (cached != null) return cached;
-        
-        // Not cached - fetch and cache in background
-        return await artworkService.fetchAndCacheArtworkForSong(song);
-      }
-      return null;
-    });
-  }
+class _MiniPlayerProgressBar extends ConsumerWidget {
+  const _MiniPlayerProgressBar();
 
-  Widget _placeholder() {
-    return Container(
-      color: AppColors.elevated,
-      child: const Icon(
-        Icons.music_note_rounded,
-        size: 22,
-        color: Colors.white70,
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final position = ref.watch(
+      playerNotifierProvider.select((s) => s.position),
+    );
+    final duration = ref.watch(
+      playerNotifierProvider.select((s) => s.duration),
+    );
+
+    final progress = duration.inMilliseconds > 0
+        ? (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: LinearProgressIndicator(
+        value: progress,
+        backgroundColor: Colors.white10,
+        valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primary),
+        minHeight: 2.5,
       ),
     );
   }

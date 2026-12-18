@@ -1,53 +1,82 @@
-import 'package:isar/isar.dart';
-
-part 'settings_model.g.dart';
-
-@collection
 class SettingsModel {
-  Id id = Isar.autoIncrement;
+  final bool onboardingCompleted;
+  final bool permissionGranted;
+  final String userName;
+  final bool glassEffectEnabled;
+  final String localeCode;
+  final int? sleepTimerMinutes;
 
-  // =============================================
-  // 🎵 پخش موسیقی
-  // =============================================
-  int repeatMode = 0; // 0: off, 1: all, 2: one
-  bool shuffleEnabled = false;
-  bool autoPlay = true;
-  bool continueLastPlayback = false;
+  // Equalizer & DSP settings
+  final bool eqEnabled;
+  final String eqPreset;
+  final List<double> eqBands;
+  final bool bassEnabled;
+  final double bassLevel;
+  final bool vocalClarityEnabled;
+  final double vocalClarityLevel;
 
-  // =============================================
-  // 📚 کتابخانه
-  // =============================================
-  bool autoScan = true;
-  int sortOrder = 0; // 0: title, 1: artist, 2: date
-  List<String> excludedFolders = [];
+  // Playback preferences
+  final bool shuffleEnabled;
+  final int loopModeIndex;
+  final double playbackVolume;
 
-  // =============================================
-  // 🎨 ظاهر
-  // =============================================
-  int themeMode = 0; // 0: dark, 1: light
-  int accentColor = 0xFF1DB954;
-  bool showLyrics = false;
+  const SettingsModel({
+    this.onboardingCompleted = false,
+    this.permissionGranted = false,
+    this.userName = '',
+    this.glassEffectEnabled = true,
+    this.localeCode = 'fa',
+    this.sleepTimerMinutes,
+    this.eqEnabled = true,
+    this.eqPreset = 'flat',
+    this.eqBands = const [0.0, 0.0, 0.0, 0.0, 0.0],
+    this.bassEnabled = false,
+    this.bassLevel = 0.0,
+    this.vocalClarityEnabled = false,
+    this.vocalClarityLevel = 0.65,
+    this.shuffleEnabled = false,
+    this.loopModeIndex = 0,
+    this.playbackVolume = 1.0,
+  });
 
-  // =============================================
-  // 📱 آخرین وضعیت پخش
-  // =============================================
-  int? lastSongId;
-  int? lastPosition; // میلی‌ثانیه
-  List<int> lastQueueIds = [];
-  int? lastPlaylistId;
-
-  // =============================================
-  // 🔄 بازیابی جلسه قبلی (fields for continueLastPlayback)
-  // =============================================
-  int? lastPlayedSongId;
-  int? lastPlaybackSource; // 0: allSongs, 1: album, 2: playlist
-  int? lastPlaybackSourceId;
-  int? lastPlaybackPosition;
-  bool wasPlaying = false;
-
-  // =============================================
-  // 🔢 متادیتا
-  // =============================================
-  DateTime? lastScanTime;
-  int scanCount = 0;
+  SettingsModel copyWith({
+    bool? onboardingCompleted,
+    bool? permissionGranted,
+    String? userName,
+    bool? glassEffectEnabled,
+    String? localeCode,
+    int? sleepTimerMinutes,
+    bool clearSleepTimer = false,
+    bool? eqEnabled,
+    String? eqPreset,
+    List<double>? eqBands,
+    bool? bassEnabled,
+    double? bassLevel,
+    bool? vocalClarityEnabled,
+    double? vocalClarityLevel,
+    bool? shuffleEnabled,
+    int? loopModeIndex,
+    double? playbackVolume,
+  }) {
+    return SettingsModel(
+      onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
+      permissionGranted: permissionGranted ?? this.permissionGranted,
+      userName: userName ?? this.userName,
+      glassEffectEnabled: glassEffectEnabled ?? this.glassEffectEnabled,
+      localeCode: localeCode ?? this.localeCode,
+      sleepTimerMinutes: clearSleepTimer
+          ? null
+          : (sleepTimerMinutes ?? this.sleepTimerMinutes),
+      eqEnabled: eqEnabled ?? this.eqEnabled,
+      eqPreset: eqPreset ?? this.eqPreset,
+      eqBands: eqBands ?? List<double>.from(this.eqBands),
+      bassEnabled: bassEnabled ?? this.bassEnabled,
+      bassLevel: bassLevel ?? this.bassLevel,
+      vocalClarityEnabled: vocalClarityEnabled ?? this.vocalClarityEnabled,
+      vocalClarityLevel: vocalClarityLevel ?? this.vocalClarityLevel,
+      shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
+      loopModeIndex: loopModeIndex ?? this.loopModeIndex,
+      playbackVolume: playbackVolume ?? this.playbackVolume,
+    );
+  }
 }

@@ -1,12 +1,12 @@
 import 'dart:ui';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spotyfa/core/theme/app_colors.dart';
+import 'package:spotyfa/presentation/providers/music_providers.dart';
 
-import '../../core/theme/app_colors.dart';
-
-class BottomNavBar extends StatelessWidget {
+class BottomNavBar extends ConsumerWidget {
   final int currentIndex;
-  final Function(int) onTap;
+  final ValueChanged<int> onTap;
 
   const BottomNavBar({
     super.key,
@@ -15,118 +15,89 @@ class BottomNavBar extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 30),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(30),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(
-              sigmaX: 2, // ← از 22 به 8
-              sigmaY: 2, // ← از 22 به 8
-              tileMode: TileMode.clamp, // ← از mirror به clamp
-            ),
-            child: Container(
-              height: 72,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(30),
-                // حذف gradient - فقط color
-                color: AppColors.tertiary.withOpacity(0.55),
-                border: Border.all(
-                  color: Colors.white.withOpacity(0.10),
-                  width: 0.6,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.10), // ← سبک‌تر
-                    blurRadius: 16, // ← از 30 به 16
-                    spreadRadius: -6,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-                child: Row(
-                  children: [
-                    _buildNavItem(
-                      icon: Icons.home_rounded,
-                      label: 'خانه',
-                      index: 0,
-                    ),
-                    _buildNavItem(
-                      icon: Icons.search_rounded,
-                      label: 'جستجو',
-                      index: 1,
-                    ),
-                    _buildNavItem(
-                      icon: Icons.album_rounded,
-                      label: 'آلبوم',
-                      index: 2,
-                    ),
-                    _buildNavItem(
-                      icon: Icons.settings_rounded,
-                      label: 'تنظیمات',
-                      index: 3,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isEn = ref.watch(
+      settingsProvider.select((s) => s.localeCode == 'en'),
+    );
+    final glassEnabled = ref.watch(
+      settingsProvider.select((s) => s.glassEffectEnabled),
+    );
+
+    final navContent = Container(
+      decoration: BoxDecoration(
+        color: glassEnabled
+            ? AppColors.surface.withValues(alpha: 0.72)
+            : AppColors.surface,
+        border: Border(
+          top: BorderSide(
+            color: glassEnabled
+                ? Colors.white.withValues(alpha: 0.14)
+                : AppColors.divider,
           ),
         ),
       ),
+      child: NavigationBar(
+        selectedIndex: currentIndex,
+        onDestinationSelected: onTap,
+        backgroundColor: Colors.transparent,
+        indicatorColor: AppColors.primary.withValues(alpha: 0.14),
+        elevation: 0,
+        height: 66,
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(
+              Icons.home_outlined,
+              color: AppColors.textSecondary,
+            ),
+            selectedIcon: const Icon(
+              Icons.home_rounded,
+              color: AppColors.primary,
+            ),
+            label: isEn ? 'Home' : 'خانه',
+          ),
+          NavigationDestination(
+            icon: const Icon(
+              Icons.search_rounded,
+              color: AppColors.textSecondary,
+            ),
+            selectedIcon: const Icon(
+              Icons.search_rounded,
+              color: AppColors.primary,
+            ),
+            label: isEn ? 'Search' : 'جستجو',
+          ),
+          NavigationDestination(
+            icon: const Icon(
+              Icons.library_music_outlined,
+              color: AppColors.textSecondary,
+            ),
+            selectedIcon: const Icon(
+              Icons.library_music_rounded,
+              color: AppColors.primary,
+            ),
+            label: isEn ? 'Albums' : 'آلبوم‌ها',
+          ),
+          NavigationDestination(
+            icon: const Icon(
+              Icons.settings_outlined,
+              color: AppColors.textSecondary,
+            ),
+            selectedIcon: const Icon(
+              Icons.settings_rounded,
+              color: AppColors.primary,
+            ),
+            label: isEn ? 'Settings' : 'تنظیمات',
+          ),
+        ],
+      ),
     );
-  }
 
-  Widget _buildNavItem({
-    required IconData icon,
-    required String label,
-    required int index,
-  }) {
-    final bool isActive = currentIndex == index;
+    if (!glassEnabled) return navContent;
 
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (currentIndex == index) return;
-          onTap(index);
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOutCubic,
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(25),
-            color:
-                isActive ? Colors.white.withOpacity(0.10) : Colors.transparent,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 22,
-                color: isActive
-                    ? AppColors.primary
-                    : Colors.white.withOpacity(0.60),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: isActive
-                      ? AppColors.primary
-                      : Colors.white.withOpacity(0.55),
-                ),
-              ),
-            ],
-          ),
-        ),
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: navContent,
       ),
     );
   }

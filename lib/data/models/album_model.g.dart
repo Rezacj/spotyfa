@@ -7,7 +7,7 @@ part of 'album_model.dart';
 // **************************************************************************
 
 // coverage:ignore-file
-// ignore_for_file: duplicate_ignore, non_constant_identifier_names, constant_identifier_names, invalid_use_of_protected_member, unnecessary_cast, prefer_const_constructors, lines_longer_than_80_chars, require_trailing_commas, inference_failure_on_function_invocation, unnecessary_parenthesis, unnecessary_raw_strings, unnecessary_null_checks, join_return_with_assignment, prefer_final_locals, avoid_js_rounded_ints, avoid_positional_boolean_parameters, always_specify_types
+// ignore_for_file: duplicate_ignore, non_constant_identifier_names, constant_identifier_names, invalid_use_of_protected_member, unnecessary_cast, prefer_const_constructors, lines_longer_than_80_chars, require_trailing_commas, inference_failure_on_function_invocation, unnecessary_parenthesis, unnecessary_raw_strings, unnecessary_null_checks, join_return_with_assignment, prefer_final_locals, avoid_js_rounded_ints, avoid_positional_boolean_parameters, always_specify_types, experimental_member_use
 
 extension GetAlbumModelCollection on Isar {
   IsarCollection<AlbumModel> get albumModels => this.collection();
@@ -17,83 +17,48 @@ const AlbumModelSchema = CollectionSchema(
   name: r'AlbumModel',
   id: -3050228923592634663,
   properties: {
-    r'artist': PropertySchema(
-      id: 0,
-      name: r'artist',
-      type: IsarType.string,
-    ),
-    r'artworkPath': PropertySchema(
+    r'artist': PropertySchema(id: 0, name: r'artist', type: IsarType.string),
+    r'colorIndex': PropertySchema(
       id: 1,
-      name: r'artworkPath',
-      type: IsarType.string,
+      name: r'colorIndex',
+      type: IsarType.long,
     ),
-    r'coverPath': PropertySchema(
+    r'createdAt': PropertySchema(
       id: 2,
-      name: r'coverPath',
-      type: IsarType.string,
+      name: r'createdAt',
+      type: IsarType.dateTime,
     ),
-    r'name': PropertySchema(
+    r'isFavoriteCollection': PropertySchema(
       id: 3,
-      name: r'name',
-      type: IsarType.string,
+      name: r'isFavoriteCollection',
+      type: IsarType.bool,
     ),
-    r'songCount': PropertySchema(
-      id: 4,
-      name: r'songCount',
-      type: IsarType.long,
-    ),
-    r'year': PropertySchema(
+    r'name': PropertySchema(id: 4, name: r'name', type: IsarType.string),
+    r'songIds': PropertySchema(
       id: 5,
-      name: r'year',
-      type: IsarType.long,
-    )
+      name: r'songIds',
+      type: IsarType.longList,
+    ),
+    r'updatedAt': PropertySchema(
+      id: 6,
+      name: r'updatedAt',
+      type: IsarType.dateTime,
+    ),
   },
+
   estimateSize: _albumModelEstimateSize,
   serialize: _albumModelSerialize,
   deserialize: _albumModelDeserialize,
   deserializeProp: _albumModelDeserializeProp,
   idName: r'id',
-  indexes: {
-    r'name': IndexSchema(
-      id: 879695947855722453,
-      name: r'name',
-      unique: false,
-      replace: false,
-      properties: [
-        IndexPropertySchema(
-          name: r'name',
-          type: IndexType.hash,
-          caseSensitive: true,
-        )
-      ],
-    ),
-    r'artist': IndexSchema(
-      id: 5842945185359817302,
-      name: r'artist',
-      unique: false,
-      replace: false,
-      properties: [
-        IndexPropertySchema(
-          name: r'artist',
-          type: IndexType.hash,
-          caseSensitive: true,
-        )
-      ],
-    )
-  },
-  links: {
-    r'songs': LinkSchema(
-      id: -6614758070578037543,
-      name: r'songs',
-      target: r'SongModel',
-      single: false,
-    )
-  },
+  indexes: {},
+  links: {},
   embeddedSchemas: {},
+
   getId: _albumModelGetId,
   getLinks: _albumModelGetLinks,
   attach: _albumModelAttach,
-  version: '3.1.0+1',
+  version: '3.4.1',
 );
 
 int _albumModelEstimateSize(
@@ -102,20 +67,14 @@ int _albumModelEstimateSize(
   Map<Type, List<int>> allOffsets,
 ) {
   var bytesCount = offsets.last;
-  bytesCount += 3 + object.artist.length * 3;
   {
-    final value = object.artworkPath;
-    if (value != null) {
-      bytesCount += 3 + value.length * 3;
-    }
-  }
-  {
-    final value = object.coverPath;
+    final value = object.artist;
     if (value != null) {
       bytesCount += 3 + value.length * 3;
     }
   }
   bytesCount += 3 + object.name.length * 3;
+  bytesCount += 3 + object.songIds.length * 8;
   return bytesCount;
 }
 
@@ -126,11 +85,12 @@ void _albumModelSerialize(
   Map<Type, List<int>> allOffsets,
 ) {
   writer.writeString(offsets[0], object.artist);
-  writer.writeString(offsets[1], object.artworkPath);
-  writer.writeString(offsets[2], object.coverPath);
-  writer.writeString(offsets[3], object.name);
-  writer.writeLong(offsets[4], object.songCount);
-  writer.writeLong(offsets[5], object.year);
+  writer.writeLong(offsets[1], object.colorIndex);
+  writer.writeDateTime(offsets[2], object.createdAt);
+  writer.writeBool(offsets[3], object.isFavoriteCollection);
+  writer.writeString(offsets[4], object.name);
+  writer.writeLongList(offsets[5], object.songIds);
+  writer.writeDateTime(offsets[6], object.updatedAt);
 }
 
 AlbumModel _albumModelDeserialize(
@@ -140,12 +100,14 @@ AlbumModel _albumModelDeserialize(
   Map<Type, List<int>> allOffsets,
 ) {
   final object = AlbumModel();
-  object.artist = reader.readString(offsets[0]);
-  object.artworkPath = reader.readStringOrNull(offsets[1]);
-  object.coverPath = reader.readStringOrNull(offsets[2]);
+  object.artist = reader.readStringOrNull(offsets[0]);
+  object.colorIndex = reader.readLong(offsets[1]);
+  object.createdAt = reader.readDateTime(offsets[2]);
   object.id = id;
-  object.name = reader.readString(offsets[3]);
-  object.year = reader.readLongOrNull(offsets[5]);
+  object.isFavoriteCollection = reader.readBool(offsets[3]);
+  object.name = reader.readString(offsets[4]);
+  object.songIds = reader.readLongList(offsets[5]) ?? [];
+  object.updatedAt = reader.readDateTime(offsets[6]);
   return object;
 }
 
@@ -157,17 +119,19 @@ P _albumModelDeserializeProp<P>(
 ) {
   switch (propertyId) {
     case 0:
-      return (reader.readString(offset)) as P;
+      return (reader.readStringOrNull(offset)) as P;
     case 1:
-      return (reader.readStringOrNull(offset)) as P;
-    case 2:
-      return (reader.readStringOrNull(offset)) as P;
-    case 3:
-      return (reader.readString(offset)) as P;
-    case 4:
       return (reader.readLong(offset)) as P;
+    case 2:
+      return (reader.readDateTime(offset)) as P;
+    case 3:
+      return (reader.readBool(offset)) as P;
+    case 4:
+      return (reader.readString(offset)) as P;
     case 5:
-      return (reader.readLongOrNull(offset)) as P;
+      return (reader.readLongList(offset) ?? []) as P;
+    case 6:
+      return (reader.readDateTime(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
   }
@@ -178,12 +142,11 @@ Id _albumModelGetId(AlbumModel object) {
 }
 
 List<IsarLinkBase<dynamic>> _albumModelGetLinks(AlbumModel object) {
-  return [object.songs];
+  return [];
 }
 
 void _albumModelAttach(IsarCollection<dynamic> col, Id id, AlbumModel object) {
   object.id = id;
-  object.songs.attach(col, col.isar.collection<SongModel>(), r'songs', id);
 }
 
 extension AlbumModelQueryWhereSort
@@ -199,10 +162,7 @@ extension AlbumModelQueryWhere
     on QueryBuilder<AlbumModel, AlbumModel, QWhereClause> {
   QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> idEqualTo(Id id) {
     return QueryBuilder.apply(this, (query) {
-      return query.addWhereClause(IdWhereClause.between(
-        lower: id,
-        upper: id,
-      ));
+      return query.addWhereClause(IdWhereClause.between(lower: id, upper: id));
     });
   }
 
@@ -228,8 +188,10 @@ extension AlbumModelQueryWhere
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> idGreaterThan(Id id,
-      {bool include = false}) {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> idGreaterThan(
+    Id id, {
+    bool include = false,
+  }) {
     return QueryBuilder.apply(this, (query) {
       return query.addWhereClause(
         IdWhereClause.greaterThan(lower: id, includeLower: include),
@@ -237,8 +199,10 @@ extension AlbumModelQueryWhere
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> idLessThan(Id id,
-      {bool include = false}) {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> idLessThan(
+    Id id, {
+    bool include = false,
+  }) {
     return QueryBuilder.apply(this, (query) {
       return query.addWhereClause(
         IdWhereClause.lessThan(upper: id, includeUpper: include),
@@ -253,167 +217,104 @@ extension AlbumModelQueryWhere
     bool includeUpper = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addWhereClause(IdWhereClause.between(
-        lower: lowerId,
-        includeLower: includeLower,
-        upper: upperId,
-        includeUpper: includeUpper,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> nameEqualTo(
-      String name) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addWhereClause(IndexWhereClause.equalTo(
-        indexName: r'name',
-        value: [name],
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> nameNotEqualTo(
-      String name) {
-    return QueryBuilder.apply(this, (query) {
-      if (query.whereSort == Sort.asc) {
-        return query
-            .addWhereClause(IndexWhereClause.between(
-              indexName: r'name',
-              lower: [],
-              upper: [name],
-              includeUpper: false,
-            ))
-            .addWhereClause(IndexWhereClause.between(
-              indexName: r'name',
-              lower: [name],
-              includeLower: false,
-              upper: [],
-            ));
-      } else {
-        return query
-            .addWhereClause(IndexWhereClause.between(
-              indexName: r'name',
-              lower: [name],
-              includeLower: false,
-              upper: [],
-            ))
-            .addWhereClause(IndexWhereClause.between(
-              indexName: r'name',
-              lower: [],
-              upper: [name],
-              includeUpper: false,
-            ));
-      }
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> artistEqualTo(
-      String artist) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addWhereClause(IndexWhereClause.equalTo(
-        indexName: r'artist',
-        value: [artist],
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterWhereClause> artistNotEqualTo(
-      String artist) {
-    return QueryBuilder.apply(this, (query) {
-      if (query.whereSort == Sort.asc) {
-        return query
-            .addWhereClause(IndexWhereClause.between(
-              indexName: r'artist',
-              lower: [],
-              upper: [artist],
-              includeUpper: false,
-            ))
-            .addWhereClause(IndexWhereClause.between(
-              indexName: r'artist',
-              lower: [artist],
-              includeLower: false,
-              upper: [],
-            ));
-      } else {
-        return query
-            .addWhereClause(IndexWhereClause.between(
-              indexName: r'artist',
-              lower: [artist],
-              includeLower: false,
-              upper: [],
-            ))
-            .addWhereClause(IndexWhereClause.between(
-              indexName: r'artist',
-              lower: [],
-              upper: [artist],
-              includeUpper: false,
-            ));
-      }
+      return query.addWhereClause(
+        IdWhereClause.between(
+          lower: lowerId,
+          includeLower: includeLower,
+          upper: upperId,
+          includeUpper: includeUpper,
+        ),
+      );
     });
   }
 }
 
 extension AlbumModelQueryFilter
     on QueryBuilder<AlbumModel, AlbumModel, QFilterCondition> {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> artistIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNull(property: r'artist'),
+      );
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  artistIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        const FilterCondition.isNotNull(property: r'artist'),
+      );
+    });
+  }
+
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> artistEqualTo(
-    String value, {
+    String? value, {
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'artist',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.equalTo(
+          property: r'artist',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> artistGreaterThan(
-    String value, {
+    String? value, {
     bool include = false,
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        include: include,
-        property: r'artist',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'artist',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> artistLessThan(
-    String value, {
+    String? value, {
     bool include = false,
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.lessThan(
-        include: include,
-        property: r'artist',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'artist',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> artistBetween(
-    String lower,
-    String upper, {
+    String? lower,
+    String? upper, {
     bool includeLower = true,
     bool includeUpper = true,
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.between(
-        property: r'artist',
-        lower: lower,
-        includeLower: includeLower,
-        upper: upper,
-        includeUpper: includeUpper,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'artist',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
@@ -422,11 +323,13 @@ extension AlbumModelQueryFilter
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.startsWith(
-        property: r'artist',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.startsWith(
+          property: r'artist',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
@@ -435,370 +338,182 @@ extension AlbumModelQueryFilter
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.endsWith(
-        property: r'artist',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.endsWith(
+          property: r'artist',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> artistContains(
-      String value,
-      {bool caseSensitive = true}) {
+    String value, {
+    bool caseSensitive = true,
+  }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.contains(
-        property: r'artist',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.contains(
+          property: r'artist',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> artistMatches(
-      String pattern,
-      {bool caseSensitive = true}) {
+    String pattern, {
+    bool caseSensitive = true,
+  }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.matches(
-        property: r'artist',
-        wildcard: pattern,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.matches(
+          property: r'artist',
+          wildcard: pattern,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> artistIsEmpty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'artist',
-        value: '',
-      ));
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'artist', value: ''),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artistIsNotEmpty() {
+  artistIsNotEmpty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        property: r'artist',
-        value: '',
-      ));
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(property: r'artist', value: ''),
+      );
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathIsNull() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> colorIndexEqualTo(
+    int value,
+  ) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(const FilterCondition.isNull(
-        property: r'artworkPath',
-      ));
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'colorIndex', value: value),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathIsNotNull() {
+  colorIndexGreaterThan(int value, {bool include = false}) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(const FilterCondition.isNotNull(
-        property: r'artworkPath',
-      ));
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'colorIndex',
+          value: value,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathEqualTo(
-    String? value, {
-    bool caseSensitive = true,
-  }) {
+  colorIndexLessThan(int value, {bool include = false}) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'artworkPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'colorIndex',
+          value: value,
+        ),
+      );
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathGreaterThan(
-    String? value, {
-    bool include = false,
-    bool caseSensitive = true,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        include: include,
-        property: r'artworkPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathLessThan(
-    String? value, {
-    bool include = false,
-    bool caseSensitive = true,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.lessThan(
-        include: include,
-        property: r'artworkPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathBetween(
-    String? lower,
-    String? upper, {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> colorIndexBetween(
+    int lower,
+    int upper, {
     bool includeLower = true,
     bool includeUpper = true,
-    bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.between(
-        property: r'artworkPath',
-        lower: lower,
-        includeLower: includeLower,
-        upper: upper,
-        includeUpper: includeUpper,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'colorIndex',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> createdAtEqualTo(
+    DateTime value,
+  ) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'createdAt', value: value),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathStartsWith(
-    String value, {
-    bool caseSensitive = true,
-  }) {
+  createdAtGreaterThan(DateTime value, {bool include = false}) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.startsWith(
-        property: r'artworkPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'createdAt',
+          value: value,
+        ),
+      );
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathEndsWith(
-    String value, {
-    bool caseSensitive = true,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.endsWith(
-        property: r'artworkPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathContains(String value, {bool caseSensitive = true}) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.contains(
-        property: r'artworkPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathMatches(String pattern, {bool caseSensitive = true}) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.matches(
-        property: r'artworkPath',
-        wildcard: pattern,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathIsEmpty() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'artworkPath',
-        value: '',
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      artworkPathIsNotEmpty() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        property: r'artworkPath',
-        value: '',
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      coverPathIsNull() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(const FilterCondition.isNull(
-        property: r'coverPath',
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      coverPathIsNotNull() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(const FilterCondition.isNotNull(
-        property: r'coverPath',
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> coverPathEqualTo(
-    String? value, {
-    bool caseSensitive = true,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'coverPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      coverPathGreaterThan(
-    String? value, {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> createdAtLessThan(
+    DateTime value, {
     bool include = false,
-    bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        include: include,
-        property: r'coverPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'createdAt',
+          value: value,
+        ),
+      );
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> coverPathLessThan(
-    String? value, {
-    bool include = false,
-    bool caseSensitive = true,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.lessThan(
-        include: include,
-        property: r'coverPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> coverPathBetween(
-    String? lower,
-    String? upper, {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> createdAtBetween(
+    DateTime lower,
+    DateTime upper, {
     bool includeLower = true,
     bool includeUpper = true,
-    bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.between(
-        property: r'coverPath',
-        lower: lower,
-        includeLower: includeLower,
-        upper: upper,
-        includeUpper: includeUpper,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      coverPathStartsWith(
-    String value, {
-    bool caseSensitive = true,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.startsWith(
-        property: r'coverPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> coverPathEndsWith(
-    String value, {
-    bool caseSensitive = true,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.endsWith(
-        property: r'coverPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> coverPathContains(
-      String value,
-      {bool caseSensitive = true}) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.contains(
-        property: r'coverPath',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> coverPathMatches(
-      String pattern,
-      {bool caseSensitive = true}) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.matches(
-        property: r'coverPath',
-        wildcard: pattern,
-        caseSensitive: caseSensitive,
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      coverPathIsEmpty() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'coverPath',
-        value: '',
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      coverPathIsNotEmpty() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        property: r'coverPath',
-        value: '',
-      ));
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'createdAt',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> idEqualTo(
-      Id value) {
+    Id value,
+  ) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'id',
-        value: value,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'id', value: value),
+      );
     });
   }
 
@@ -807,11 +522,13 @@ extension AlbumModelQueryFilter
     bool include = false,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        include: include,
-        property: r'id',
-        value: value,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'id',
+          value: value,
+        ),
+      );
     });
   }
 
@@ -820,11 +537,13 @@ extension AlbumModelQueryFilter
     bool include = false,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.lessThan(
-        include: include,
-        property: r'id',
-        value: value,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'id',
+          value: value,
+        ),
+      );
     });
   }
 
@@ -835,13 +554,27 @@ extension AlbumModelQueryFilter
     bool includeUpper = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.between(
-        property: r'id',
-        lower: lower,
-        includeLower: includeLower,
-        upper: upper,
-        includeUpper: includeUpper,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'id',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  isFavoriteCollectionEqualTo(bool value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(
+          property: r'isFavoriteCollection',
+          value: value,
+        ),
+      );
     });
   }
 
@@ -850,11 +583,13 @@ extension AlbumModelQueryFilter
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'name',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.equalTo(
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
@@ -864,12 +599,14 @@ extension AlbumModelQueryFilter
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        include: include,
-        property: r'name',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
@@ -879,12 +616,14 @@ extension AlbumModelQueryFilter
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.lessThan(
-        include: include,
-        property: r'name',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
@@ -896,14 +635,16 @@ extension AlbumModelQueryFilter
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.between(
-        property: r'name',
-        lower: lower,
-        includeLower: includeLower,
-        upper: upper,
-        includeUpper: includeUpper,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'name',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
@@ -912,11 +653,13 @@ extension AlbumModelQueryFilter
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.startsWith(
-        property: r'name',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.startsWith(
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
@@ -925,176 +668,223 @@ extension AlbumModelQueryFilter
     bool caseSensitive = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.endsWith(
-        property: r'name',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.endsWith(
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> nameContains(
-      String value,
-      {bool caseSensitive = true}) {
+    String value, {
+    bool caseSensitive = true,
+  }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.contains(
-        property: r'name',
-        value: value,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.contains(
+          property: r'name',
+          value: value,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> nameMatches(
-      String pattern,
-      {bool caseSensitive = true}) {
+    String pattern, {
+    bool caseSensitive = true,
+  }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.matches(
-        property: r'name',
-        wildcard: pattern,
-        caseSensitive: caseSensitive,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.matches(
+          property: r'name',
+          wildcard: pattern,
+          caseSensitive: caseSensitive,
+        ),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> nameIsEmpty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'name',
-        value: '',
-      ));
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'name', value: ''),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> nameIsNotEmpty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        property: r'name',
-        value: '',
-      ));
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> songCountEqualTo(
-      int value) {
-    return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'songCount',
-        value: value,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(property: r'name', value: ''),
+      );
     });
   }
 
   QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      songCountGreaterThan(
-    int value, {
-    bool include = false,
-  }) {
+  songIdsElementEqualTo(int value) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        include: include,
-        property: r'songCount',
-        value: value,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'songIds', value: value),
+      );
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> songCountLessThan(
-    int value, {
-    bool include = false,
-  }) {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  songIdsElementGreaterThan(int value, {bool include = false}) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.lessThan(
-        include: include,
-        property: r'songCount',
-        value: value,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'songIds',
+          value: value,
+        ),
+      );
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> songCountBetween(
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  songIdsElementLessThan(int value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'songIds',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  songIdsElementBetween(
     int lower,
     int upper, {
     bool includeLower = true,
     bool includeUpper = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.between(
-        property: r'songCount',
-        lower: lower,
-        includeLower: includeLower,
-        upper: upper,
-        includeUpper: includeUpper,
-      ));
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'songIds',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> yearIsNull() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  songIdsLengthEqualTo(int length) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(const FilterCondition.isNull(
-        property: r'year',
-      ));
+      return query.listLength(r'songIds', length, true, length, true);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> yearIsNotNull() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> songIdsIsEmpty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(const FilterCondition.isNotNull(
-        property: r'year',
-      ));
+      return query.listLength(r'songIds', 0, true, 0, true);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> yearEqualTo(
-      int? value) {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  songIdsIsNotEmpty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.equalTo(
-        property: r'year',
-        value: value,
-      ));
+      return query.listLength(r'songIds', 0, false, 999999, true);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> yearGreaterThan(
-    int? value, {
-    bool include = false,
-  }) {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  songIdsLengthLessThan(int length, {bool include = false}) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.greaterThan(
-        include: include,
-        property: r'year',
-        value: value,
-      ));
+      return query.listLength(r'songIds', 0, true, length, include);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> yearLessThan(
-    int? value, {
-    bool include = false,
-  }) {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  songIdsLengthGreaterThan(int length, {bool include = false}) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.lessThan(
-        include: include,
-        property: r'year',
-        value: value,
-      ));
+      return query.listLength(r'songIds', length, include, 999999, true);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> yearBetween(
-    int? lower,
-    int? upper, {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  songIdsLengthBetween(
+    int lower,
+    int upper, {
     bool includeLower = true,
     bool includeUpper = true,
   }) {
     return QueryBuilder.apply(this, (query) {
-      return query.addFilterCondition(FilterCondition.between(
-        property: r'year',
-        lower: lower,
-        includeLower: includeLower,
-        upper: upper,
-        includeUpper: includeUpper,
-      ));
+      return query.listLength(
+        r'songIds',
+        lower,
+        includeLower,
+        upper,
+        includeUpper,
+      );
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> updatedAtEqualTo(
+    DateTime value,
+  ) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.equalTo(property: r'updatedAt', value: value),
+      );
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
+  updatedAtGreaterThan(DateTime value, {bool include = false}) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.greaterThan(
+          include: include,
+          property: r'updatedAt',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> updatedAtLessThan(
+    DateTime value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.lessThan(
+          include: include,
+          property: r'updatedAt',
+          value: value,
+        ),
+      );
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> updatedAtBetween(
+    DateTime lower,
+    DateTime upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(
+        FilterCondition.between(
+          property: r'updatedAt',
+          lower: lower,
+          includeLower: includeLower,
+          upper: upper,
+          includeUpper: includeUpper,
+        ),
+      );
     });
   }
 }
@@ -1103,67 +893,7 @@ extension AlbumModelQueryObject
     on QueryBuilder<AlbumModel, AlbumModel, QFilterCondition> {}
 
 extension AlbumModelQueryLinks
-    on QueryBuilder<AlbumModel, AlbumModel, QFilterCondition> {
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> songs(
-      FilterQuery<SongModel> q) {
-    return QueryBuilder.apply(this, (query) {
-      return query.link(q, r'songs');
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      songsLengthEqualTo(int length) {
-    return QueryBuilder.apply(this, (query) {
-      return query.linkLength(r'songs', length, true, length, true);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition> songsIsEmpty() {
-    return QueryBuilder.apply(this, (query) {
-      return query.linkLength(r'songs', 0, true, 0, true);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      songsIsNotEmpty() {
-    return QueryBuilder.apply(this, (query) {
-      return query.linkLength(r'songs', 0, false, 999999, true);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      songsLengthLessThan(
-    int length, {
-    bool include = false,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.linkLength(r'songs', 0, true, length, include);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      songsLengthGreaterThan(
-    int length, {
-    bool include = false,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.linkLength(r'songs', length, include, 999999, true);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterFilterCondition>
-      songsLengthBetween(
-    int lower,
-    int upper, {
-    bool includeLower = true,
-    bool includeUpper = true,
-  }) {
-    return QueryBuilder.apply(this, (query) {
-      return query.linkLength(
-          r'songs', lower, includeLower, upper, includeUpper);
-    });
-  }
-}
+    on QueryBuilder<AlbumModel, AlbumModel, QFilterCondition> {}
 
 extension AlbumModelQuerySortBy
     on QueryBuilder<AlbumModel, AlbumModel, QSortBy> {
@@ -1179,27 +909,41 @@ extension AlbumModelQuerySortBy
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByArtworkPath() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByColorIndex() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'artworkPath', Sort.asc);
+      return query.addSortBy(r'colorIndex', Sort.asc);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByArtworkPathDesc() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByColorIndexDesc() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'artworkPath', Sort.desc);
+      return query.addSortBy(r'colorIndex', Sort.desc);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByCoverPath() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByCreatedAt() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'coverPath', Sort.asc);
+      return query.addSortBy(r'createdAt', Sort.asc);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByCoverPathDesc() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByCreatedAtDesc() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'coverPath', Sort.desc);
+      return query.addSortBy(r'createdAt', Sort.desc);
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy>
+  sortByIsFavoriteCollection() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isFavoriteCollection', Sort.asc);
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy>
+  sortByIsFavoriteCollectionDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isFavoriteCollection', Sort.desc);
     });
   }
 
@@ -1215,27 +959,15 @@ extension AlbumModelQuerySortBy
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortBySongCount() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByUpdatedAt() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'songCount', Sort.asc);
+      return query.addSortBy(r'updatedAt', Sort.asc);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortBySongCountDesc() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByUpdatedAtDesc() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'songCount', Sort.desc);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByYear() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'year', Sort.asc);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> sortByYearDesc() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'year', Sort.desc);
+      return query.addSortBy(r'updatedAt', Sort.desc);
     });
   }
 }
@@ -1254,27 +986,27 @@ extension AlbumModelQuerySortThenBy
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByArtworkPath() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByColorIndex() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'artworkPath', Sort.asc);
+      return query.addSortBy(r'colorIndex', Sort.asc);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByArtworkPathDesc() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByColorIndexDesc() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'artworkPath', Sort.desc);
+      return query.addSortBy(r'colorIndex', Sort.desc);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByCoverPath() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByCreatedAt() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'coverPath', Sort.asc);
+      return query.addSortBy(r'createdAt', Sort.asc);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByCoverPathDesc() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByCreatedAtDesc() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'coverPath', Sort.desc);
+      return query.addSortBy(r'createdAt', Sort.desc);
     });
   }
 
@@ -1290,6 +1022,20 @@ extension AlbumModelQuerySortThenBy
     });
   }
 
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy>
+  thenByIsFavoriteCollection() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isFavoriteCollection', Sort.asc);
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy>
+  thenByIsFavoriteCollectionDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'isFavoriteCollection', Sort.desc);
+    });
+  }
+
   QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByName() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'name', Sort.asc);
@@ -1302,70 +1048,65 @@ extension AlbumModelQuerySortThenBy
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenBySongCount() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByUpdatedAt() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'songCount', Sort.asc);
+      return query.addSortBy(r'updatedAt', Sort.asc);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenBySongCountDesc() {
+  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByUpdatedAtDesc() {
     return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'songCount', Sort.desc);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByYear() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'year', Sort.asc);
-    });
-  }
-
-  QueryBuilder<AlbumModel, AlbumModel, QAfterSortBy> thenByYearDesc() {
-    return QueryBuilder.apply(this, (query) {
-      return query.addSortBy(r'year', Sort.desc);
+      return query.addSortBy(r'updatedAt', Sort.desc);
     });
   }
 }
 
 extension AlbumModelQueryWhereDistinct
     on QueryBuilder<AlbumModel, AlbumModel, QDistinct> {
-  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByArtist(
-      {bool caseSensitive = true}) {
+  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByArtist({
+    bool caseSensitive = true,
+  }) {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'artist', caseSensitive: caseSensitive);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByArtworkPath(
-      {bool caseSensitive = true}) {
+  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByColorIndex() {
     return QueryBuilder.apply(this, (query) {
-      return query.addDistinctBy(r'artworkPath', caseSensitive: caseSensitive);
+      return query.addDistinctBy(r'colorIndex');
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByCoverPath(
-      {bool caseSensitive = true}) {
+  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByCreatedAt() {
     return QueryBuilder.apply(this, (query) {
-      return query.addDistinctBy(r'coverPath', caseSensitive: caseSensitive);
+      return query.addDistinctBy(r'createdAt');
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByName(
-      {bool caseSensitive = true}) {
+  QueryBuilder<AlbumModel, AlbumModel, QDistinct>
+  distinctByIsFavoriteCollection() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'isFavoriteCollection');
+    });
+  }
+
+  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByName({
+    bool caseSensitive = true,
+  }) {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'name', caseSensitive: caseSensitive);
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctBySongCount() {
+  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctBySongIds() {
     return QueryBuilder.apply(this, (query) {
-      return query.addDistinctBy(r'songCount');
+      return query.addDistinctBy(r'songIds');
     });
   }
 
-  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByYear() {
+  QueryBuilder<AlbumModel, AlbumModel, QDistinct> distinctByUpdatedAt() {
     return QueryBuilder.apply(this, (query) {
-      return query.addDistinctBy(r'year');
+      return query.addDistinctBy(r'updatedAt');
     });
   }
 }
@@ -1378,21 +1119,28 @@ extension AlbumModelQueryProperty
     });
   }
 
-  QueryBuilder<AlbumModel, String, QQueryOperations> artistProperty() {
+  QueryBuilder<AlbumModel, String?, QQueryOperations> artistProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'artist');
     });
   }
 
-  QueryBuilder<AlbumModel, String?, QQueryOperations> artworkPathProperty() {
+  QueryBuilder<AlbumModel, int, QQueryOperations> colorIndexProperty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addPropertyName(r'artworkPath');
+      return query.addPropertyName(r'colorIndex');
     });
   }
 
-  QueryBuilder<AlbumModel, String?, QQueryOperations> coverPathProperty() {
+  QueryBuilder<AlbumModel, DateTime, QQueryOperations> createdAtProperty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addPropertyName(r'coverPath');
+      return query.addPropertyName(r'createdAt');
+    });
+  }
+
+  QueryBuilder<AlbumModel, bool, QQueryOperations>
+  isFavoriteCollectionProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'isFavoriteCollection');
     });
   }
 
@@ -1402,15 +1150,15 @@ extension AlbumModelQueryProperty
     });
   }
 
-  QueryBuilder<AlbumModel, int, QQueryOperations> songCountProperty() {
+  QueryBuilder<AlbumModel, List<int>, QQueryOperations> songIdsProperty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addPropertyName(r'songCount');
+      return query.addPropertyName(r'songIds');
     });
   }
 
-  QueryBuilder<AlbumModel, int?, QQueryOperations> yearProperty() {
+  QueryBuilder<AlbumModel, DateTime, QQueryOperations> updatedAtProperty() {
     return QueryBuilder.apply(this, (query) {
-      return query.addPropertyName(r'year');
+      return query.addPropertyName(r'updatedAt');
     });
   }
 }

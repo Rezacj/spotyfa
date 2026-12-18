@@ -1,298 +1,184 @@
-import 'package:isar/isar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../../../main.dart';
-import '../../models/album_model.dart';
-import '../../models/artist_model.dart';
-import '../../models/playlist_model.dart';
-import '../../models/settings_model.dart';
-import '../../models/song_model.dart';
+import 'package:isar_community/isar.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:spotyfa/data/models/album_model.dart';
+import 'package:spotyfa/data/models/song_model.dart';
 
 final isarServiceProvider = Provider<IsarService>((ref) {
-  final isar = ref.watch(isarProvider);
-  return IsarService(isar);
+  throw UnimplementedError();
 });
 
 class IsarService {
-  final Isar _isar;
+  Isar? _isar;
 
-  IsarService(this._isar);
-
-  // =============================================
-  // 🎵 SONGS
-  // =============================================
-  IsarCollection<SongModel> get songs => _isar.songModels;
-
-  Future<List<SongModel>> getAllSongs() async {
-    return await _isar.songModels.where().findAll();
-  }
-
-  Future<SongModel?> getSongById(int id) async {
-    return await _isar.songModels.get(id);
-  }
-
-  Future<void> saveSong(SongModel song) async {
-    await _isar.writeTxn(() async {
-      await _isar.songModels.put(song);
-    });
-  }
-
-  Future<void> saveAllSongs(List<SongModel> songs) async {
-    await _isar.writeTxn(() async {
-      await _isar.songModels.putAll(songs);
-    });
-  }
-
-  Future<void> deleteSong(int id) async {
-    await _isar.writeTxn(() async {
-      await _isar.songModels.delete(id);
-    });
-  }
-
-  // =============================================
-  // 📁 PLAYLISTS
-  // =============================================
-  IsarCollection<PlaylistModel> get playlists => _isar.playlistModels;
-
-  Future<List<PlaylistModel>> getAllPlaylists() async {
-    return await _isar.playlistModels.where().findAll();
-  }
-
-  Future<PlaylistModel?> getPlaylistById(int id) async {
-    return await _isar.playlistModels.get(id);
-  }
-
-  Future<void> savePlaylist(PlaylistModel playlist) async {
-    await _isar.writeTxn(() async {
-      await _isar.playlistModels.put(playlist);
-    });
-  }
-
-  Future<void> deletePlaylist(int id) async {
-    await _isar.writeTxn(() async {
-      await _isar.playlistModels.delete(id);
-    });
-  }
-
-  // =============================================
-  // 💿 ALBUMS
-  // =============================================
-  IsarCollection<AlbumModel> get albums => _isar.albumModels;
-
-  Future<List<AlbumModel>> getAllAlbums() async {
-    return await _isar.albumModels.where().findAll();
-  }
-
-  Future<void> saveAlbum(AlbumModel album) async {
-    await _isar.writeTxn(() async {
-      await _isar.albumModels.put(album);
-    });
-  }
-
-  Future<void> saveAllAlbums(List<AlbumModel> albums) async {
-    await _isar.writeTxn(() async {
-      await _isar.albumModels.putAll(albums);
-    });
-  }
-
-  // =============================================
-  // 🎤 ARTISTS
-  // =============================================
-  IsarCollection<ArtistModel> get artists => _isar.artistModels;
-
-  Future<List<ArtistModel>> getAllArtists() async {
-    return await _isar.artistModels.where().findAll();
-  }
-
-  Future<void> saveArtist(ArtistModel artist) async {
-    await _isar.writeTxn(() async {
-      await _isar.artistModels.put(artist);
-    });
-  }
-
-  Future<void> saveAllArtists(List<ArtistModel> artists) async {
-    await _isar.writeTxn(() async {
-      await _isar.artistModels.putAll(artists);
-    });
-  }
-
-  // =============================================
-  // ⚙️ SETTINGS
-  // =============================================
-  Future<SettingsModel?> getSettings() async {
-    final settings = await _isar.settingsModels.where().findFirst();
-    if (settings == null) {
-      final newSettings = SettingsModel();
-      await _isar.writeTxn(() async {
-        await _isar.settingsModels.put(newSettings);
-      });
-      return newSettings;
+  Isar get isar {
+    final instance = _isar;
+    if (instance == null || !instance.isOpen) {
+      throw StateError('IsarService has not been initialized.');
     }
-    return settings;
+    return instance;
   }
 
-  Future<void> saveSettings(SettingsModel settings) async {
-    await _isar.writeTxn(() async {
-      await _isar.settingsModels.put(settings);
-    });
+  Future<void> init() async {
+    if (_isar != null && _isar!.isOpen) return;
+    final dir = await getApplicationDocumentsDirectory();
+    _isar = await Isar.open(
+      [SongModelSchema, AlbumModelSchema],
+      directory: dir.path,
+      inspector: false,
+    );
   }
 
-  // =============================================
-  // 🗑️ CLOSE
-  // =============================================
   Future<void> close() async {
-    await _isar.close();
+    if (_isar != null && _isar!.isOpen) {
+      await _isar!.close();
+      _isar = null;
+    }
   }
 
-  // اضافه کردن آهنگ به آلبوم
-  Future<void> addSongToAlbum(int albumId, int songId) async {
-    await _isar.writeTxn(() async {
-      final album = await _isar.albumModels.get(albumId);
-      final song = await _isar.songModels.get(songId);
-      if (album != null && song != null) {
-        album.songs.add(song);
-        await album.songs.save();
+  // Songs
+  Future<List<SongModel>> getAllSongs() async {
+    return await isar.songModels.where().sortByTitle().findAll();
+  }
+
+  Future<SongModel?> getSongByAudioId(int audioId) async {
+    return await isar.songModels.filter().audioIdEqualTo(audioId).findFirst();
+  }
+
+  Future<SongModel?> getSongByUri(String uri) async {
+    return await isar.songModels.filter().uriEqualTo(uri).findFirst();
+  }
+
+  Future<void> saveSongs(List<SongModel> songs) async {
+    if (songs.isEmpty) return;
+    await isar.writeTxn(() async {
+      await isar.songModels.putAll(songs);
+    });
+  }
+
+  /// Synchronizes scanned device songs and removes stale MediaStore or missing
+  /// imported entries inside one atomic write transaction.
+  Future<void> syncSongsAtomically({
+    required List<SongModel> songsToUpsert,
+    required List<Id> staleSongIds,
+    required Set<int> validAudioIds,
+  }) async {
+    await isar.writeTxn(() async {
+      if (staleSongIds.isNotEmpty) {
+        await isar.songModels.deleteAll(staleSongIds);
+      }
+      if (songsToUpsert.isNotEmpty) {
+        await isar.songModels.putAll(songsToUpsert);
+      }
+
+      // Clean orphaned song IDs from user albums without touching valid entries
+      if (staleSongIds.isNotEmpty) {
+        final albums = await isar.albumModels.where().findAll();
+        for (final album in albums) {
+          final filtered = album.songIds
+              .where((id) => validAudioIds.contains(id))
+              .toList();
+          if (filtered.length != album.songIds.length) {
+            album.songIds = filtered;
+            album.updatedAt = DateTime.now();
+            await isar.albumModels.put(album);
+          }
+        }
       }
     });
   }
 
-  // =============================================
-  // ❤️ آهنگ‌های مورد علاقه
-  // =============================================
+  Future<void> updateSong(SongModel song) async {
+    await isar.writeTxn(() async {
+      await isar.songModels.put(song);
+    });
+  }
+
+  Future<bool> toggleFavorite(int audioId) async {
+    final song = await getSongByAudioId(audioId);
+    if (song == null) return false;
+    song.isFavorite = !song.isFavorite;
+    await isar.writeTxn(() async {
+      await isar.songModels.put(song);
+    });
+    return song.isFavorite;
+  }
+
+  Future<void> recordSongPlay(int audioId) async {
+    final song = await getSongByAudioId(audioId);
+    if (song == null) return;
+    song.playCount += 1;
+    song.lastPlayed = DateTime.now();
+    await isar.writeTxn(() async {
+      await isar.songModels.put(song);
+    });
+  }
+
   Future<List<SongModel>> getFavoriteSongs() async {
-    return await _isar.songModels.where().isFavoriteEqualTo(true).findAll();
+    return await isar.songModels
+        .filter()
+        .isFavoriteEqualTo(true)
+        .sortByTitle()
+        .findAll();
   }
 
-  // =============================================
-  // 🗑️ حذف آهنگ از آلبوم
-  // =============================================
-  Future<void> removeSongFromAlbum(int albumId, int songId) async {
-    await _isar.writeTxn(() async {
-      final album = await _isar.albumModels.get(albumId);
-      final song = await _isar.songModels.get(songId);
-      if (album != null && song != null) {
-        album.songs.remove(song);
-        await album.songs.save();
-      }
-    });
-  }
-
-  // گرفتن آهنگ‌های یک آلبوم
-  Future<List<SongModel>> getAlbumSongs(int albumId) async {
-    final album = await _isar.albumModels.get(albumId);
-    if (album == null) return [];
-
-    await album.songs.load();
-    return album.songs.toList();
-  }
-
-  // =============================================
-  // 🎤 ARTIST SONGS
-  // =============================================
-  Future<List<SongModel>> getArtistSongs(int artistId) async {
-    final artist = await _isar.artistModels.get(artistId);
-    if (artist == null) return [];
-
-    await artist.songs.load();
-    return artist.songs.toList();
-  }
-
-  // =============================================
-  // 📝 PLAYLIST SONGS
-  // =============================================
-  Future<List<SongModel>> getPlaylistSongs(int playlistId) async {
-    final playlist = await _isar.playlistModels.get(playlistId);
-    if (playlist == null) return [];
-
-    await playlist.songs.load();
-    return playlist.songs.toList();
-  }
-
-  // =============================================
-  // 🕐 RECENTLY ADDED SONGS
-  // =============================================
-  Future<List<SongModel>> getRecentlyAddedSongs({int limit = 20}) async {
-    return await _isar.songModels
-        .where()
-        .sortByDateAddedDesc()
+  Future<List<SongModel>> getRecentlyPlayedSongs({int limit = 20}) async {
+    return await isar.songModels
+        .filter()
+        .lastPlayedIsNotNull()
+        .sortByLastPlayedDesc()
         .limit(limit)
         .findAll();
   }
 
-  // =============================================
-  // 🔥 MOST PLAYED SONGS
-  // =============================================
-  Future<List<SongModel>> getMostPlayedSongs({int limit = 20}) async {
-    return await _isar.songModels
-        .where()
-        .sortByPlayCountDesc()
-        .limit(limit)
-        .findAll();
-  }
-
-  // =============================================
-  // 🔗 LINKING HELPERS
-  // =============================================
-  Future<void> linkSongToAlbum(int songId, int albumId) async {
-    await _isar.writeTxn(() async {
-      final album = await _isar.albumModels.get(albumId);
-      final song = await _isar.songModels.get(songId);
-      if (album != null && song != null) {
-        album.songs.add(song);
-        await album.songs.save();
-        // Also set albumId on song for quick access
-        song.albumId = albumId;
-        await _isar.songModels.put(song);
+  Future<void> deleteSongRecordOnly(int audioId) async {
+    final song = await getSongByAudioId(audioId);
+    if (song == null) return;
+    await isar.writeTxn(() async {
+      await isar.songModels.delete(song.id);
+      final albums = await isar.albumModels.where().findAll();
+      for (final album in albums) {
+        if (album.songIds.contains(audioId)) {
+          album.songIds = album.songIds.where((id) => id != audioId).toList();
+          album.updatedAt = DateTime.now();
+          await isar.albumModels.put(album);
+        }
       }
     });
   }
 
-  Future<void> linkSongToArtist(int songId, int artistId) async {
-    await _isar.writeTxn(() async {
-      final artist = await _isar.artistModels.get(artistId);
-      final song = await _isar.songModels.get(songId);
-      if (artist != null && song != null) {
-        artist.songs.add(song);
-        await artist.songs.save();
-      }
+  // Albums
+  Future<List<AlbumModel>> getAllAlbums() async {
+    return await isar.albumModels.where().sortByCreatedAtDesc().findAll();
+  }
+
+  Future<AlbumModel?> getAlbumById(int id) async {
+    return await isar.albumModels.get(id);
+  }
+
+  Future<int> createAlbum(AlbumModel album) async {
+    return await isar.writeTxn(() async {
+      return await isar.albumModels.put(album);
     });
   }
 
-  // =============================================
-  // 📦 GET OR CREATE ALBUM/ARTIST
-  // =============================================
-  Future<AlbumModel> getOrCreateAlbum(String name, String artist) async {
-    final existing = await _isar.albumModels
-        .filter()
-        .nameEqualTo(name)
-        .artistEqualTo(artist)
-        .findFirst();
-
-    if (existing != null) return existing;
-
-    final newAlbum = AlbumModel()
-      ..name = name
-      ..artist = artist;
-
-    await _isar.writeTxn(() async {
-      await _isar.albumModels.put(newAlbum);
+  Future<void> updateAlbum(AlbumModel album) async {
+    album.updatedAt = DateTime.now();
+    await isar.writeTxn(() async {
+      await isar.albumModels.put(album);
     });
-    return newAlbum;
   }
 
-  Future<ArtistModel> getOrCreateArtist(String name) async {
-    final existing = await _isar.artistModels
-        .filter()
-        .nameEqualTo(name)
-        .findFirst();
-
-    if (existing != null) return existing;
-
-    final newArtist = ArtistModel()..name = name;
-
-    await _isar.writeTxn(() async {
-      await _isar.artistModels.put(newArtist);
+  Future<void> deleteAlbum(int id) async {
+    await isar.writeTxn(() async {
+      await isar.albumModels.delete(id);
     });
-    return newArtist;
+  }
+
+  Future<void> clearAll() async {
+    await isar.writeTxn(() async {
+      await isar.songModels.clear();
+      await isar.albumModels.clear();
+    });
   }
 }

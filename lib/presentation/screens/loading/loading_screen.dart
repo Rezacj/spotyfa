@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_text_styles.dart';
-import '../../providers/music_providers.dart';
+import 'package:spotyfa/core/theme/app_colors.dart';
+import 'package:spotyfa/core/theme/app_text_styles.dart';
+import 'package:spotyfa/data/repositories/music_repository_impl.dart';
+import 'package:spotyfa/presentation/providers/music_providers.dart';
+import 'package:spotyfa/presentation/widgets/main_shell.dart';
 
 class LoadingScreen extends ConsumerStatefulWidget {
   const LoadingScreen({super.key});
@@ -13,85 +14,101 @@ class LoadingScreen extends ConsumerStatefulWidget {
 }
 
 class _LoadingScreenState extends ConsumerState<LoadingScreen> {
+  int _scannedCount = 0;
+  bool _isDone = false;
+  bool _hasError = false;
+
   @override
   void initState() {
     super.initState();
-    _scanMusic();
+    _startScanning();
   }
 
-  Future<void> _scanMusic() async {
+  Future<void> _startScanning() async {
     try {
-      // اسکن موسیقی
-      final count = await ref.read(musicScanProvider.future);
-      debugPrint('✅ $count آهنگ پیدا شد!');
+      final repo = ref.read(musicRepositoryProvider);
+      final songs = await repo.syncDeviceSongs(force: true);
+      ref.invalidate(songsListProvider);
+      ref.invalidate(artistsListProvider);
 
-      // بعد از اسکن، برو به Home
       if (mounted) {
-        Future.delayed(const Duration(milliseconds: 500), () {
-          if (mounted) {
-            Navigator.of(context).pushReplacementNamed('/shell');
-          }
+        setState(() {
+          _scannedCount = songs.length;
+          _isDone = true;
         });
       }
-    } catch (e) {
-      debugPrint('❌ خطا در اسکن موسیقی: $e');
-      // حتی اگه خطا هم بده، برو به Home
+    } catch (_) {
       if (mounted) {
-        Navigator.of(context).pushReplacementNamed('/shell');
+        setState(() {
+          _hasError = true;
+          _isDone = true;
+        });
       }
     }
+
+    await Future.delayed(const Duration(milliseconds: 900));
+
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        pageBuilder: (_, __, ___) => const MainShell(),
+        transitionsBuilder: (_, a, __, c) =>
+            FadeTransition(opacity: a, child: c),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final isEn = ref.watch(settingsProvider).localeCode == 'en';
+
     return Scaffold(
-      backgroundColor: AppColors.secondary,
+      backgroundColor: AppColors.background,
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 100,
-              height: 100,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.1),
-                shape: BoxShape.circle,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 56,
+                height: 56,
+                child: CircularProgressIndicator(
+                  value: _isDone ? 1.0 : null,
+                  color: AppColors.primary,
+                  strokeWidth: 3.5,
+                ),
               ),
-              child: const Icon(
-                Icons.library_music_rounded,
-                size: 48,
-                color: AppColors.primary,
+              const SizedBox(height: 36),
+              Text(
+                _hasError
+                    ? (isEn ? 'Library Ready' : 'آماده‌سازی کتابخانه')
+                    : (_isDone
+                          ? (isEn ? 'Scan Complete' : 'جستجوی آهنگ‌ها کامل شد')
+                          : (isEn
+                                ? 'Scanning Your Music...'
+                                : 'در حال پیدا کردن آهنگ‌های شما...')),
+                style: AppTextStyles.titleLarge,
+                textAlign: TextAlign.center,
               ),
-            ),
-            const SizedBox(height: 32),
-            Text(
-              'در حال بارگذاری آهنگ‌ها...',
-              style: AppTextStyles.headline3,
-            ),
-            const SizedBox(height: 16),
-            // نمایش تعداد آهنگ‌های پیدا شده
-            Consumer(
-              builder: (context, ref, child) {
-                final songCount = ref.watch(songCountProvider);
-                if (songCount > 0) {
-                  return Text(
-                    '$songCount آهنگ پیدا شد!',
-                    style: AppTextStyles.body2Secondary,
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-            const SizedBox(height: 24),
-            const SizedBox(
-              width: 48,
-              height: 48,
-              child: CircularProgressIndicator(
-                color: AppColors.primary,
-                strokeWidth: 3,
+              const SizedBox(height: 12),
+              Text(
+                _hasError
+                    ? (isEn
+                          ? 'You can rescan your music anytime from Settings.'
+                          : 'هر زمان می‌توانید از بخش تنظیمات دوباره حافظه را اسکن کنید.')
+                    : (_isDone
+                          ? (isEn
+                                ? '$_scannedCount songs found'
+                                : '$_scannedCount آهنگ پیدا شد')
+                          : (isEn
+                                ? 'Please wait a moment...'
+                                : 'لطفاً چند لحظه صبر کنید...')),
+                style: AppTextStyles.bodyMedium,
+                textAlign: TextAlign.center,
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
