@@ -13,7 +13,8 @@ class SongModel {
   late String artist;
   late String album;
 
-  int? albumId;
+  int? albumId; // Isar album ID (local DB)
+  int? mediaStoreAlbumId; // MediaStore album ID (for artwork fetching)
   int? artistId; // ← اضافه شد برای لینک به هنرمند
   String? albumArtPath;
   String? genre;

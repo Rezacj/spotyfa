@@ -6,18 +6,21 @@ import '../models/album_model.dart';
 import '../models/artist_model.dart';
 import '../models/playlist_model.dart';
 import '../models/song_model.dart';
+import '../../core/services/artwork_service.dart';
 
 final musicRepositoryProvider = Provider<MusicRepository>((ref) {
   final isarService = ref.watch(isarServiceProvider);
   final audioQueryService = ref.watch(audioQueryServiceProvider);
-  return MusicRepository(isarService, audioQueryService);
+  final artworkService = ref.watch(artworkServiceProvider);
+  return MusicRepository(isarService, audioQueryService, artworkService);
 });
 
 class MusicRepository {
   final IsarService _isarService;
   final AudioQueryService _audioQueryService;
+  final ArtworkService _artworkService;
 
-  MusicRepository(this._isarService, this._audioQueryService);
+  MusicRepository(this._isarService, this._audioQueryService, this._artworkService);
 
   // =============================================
   // 🎵 اسکن و ذخیره همه آهنگ‌ها با لینکینگ آلبوم/هنرمند
@@ -57,9 +60,13 @@ class MusicRepository {
       if (album != null) {
         scanned.songModel.albumId = album.id;
       }
+      // Store MediaStore album ID for artwork fetching
+      scanned.songModel.mediaStoreAlbumId = scanned.songModel.albumId;
       if (artist != null) {
         scanned.songModel.artistId = artist.id;
       }
+      // Set albumArtPath from ScannedSongData (virtual identifier like 'album_123')
+      scanned.songModel.albumArtPath = scanned.albumArtPath;
 
       songsToSave.add(scanned.songModel);
     }
@@ -81,6 +88,10 @@ class MusicRepository {
       }
     }
 
+    // Pre-cache artwork for all scanned songs in background
+    // This ensures artwork is available on disk for all screens
+    _artworkService.preCacheArtworkForSongs(songsToSave);
+
     return songsToSave.length;
   }
 
@@ -93,6 +104,7 @@ class MusicRepository {
     if (scannedAlbums.isEmpty) return 0;
 
     final albumsToSave = <AlbumModel>[];
+    final albumIds = <int>[];
     for (final scanned in scannedAlbums) {
       // Check if album already exists
       final existing = await _isarService.getOrCreateAlbum(
@@ -102,11 +114,22 @@ class MusicRepository {
       // Update artwork path if we have one
       if (scanned.artPath != null) {
         existing.artworkPath = scanned.artPath;
+        // Extract album ID from virtual path for caching
+        if (scanned.artPath!.startsWith('album_')) {
+          final id = int.tryParse(scanned.artPath!.substring(6));
+          if (id != null) albumIds.add(id);
+        }
       }
       albumsToSave.add(existing);
     }
 
     await _isarService.saveAllAlbums(albumsToSave);
+    
+    // Pre-cache artwork for all scanned albums in background
+    if (albumIds.isNotEmpty) {
+      _artworkService.preCacheArtworkForAlbums(albumIds);
+    }
+    
     return albumsToSave.length;
   }
 

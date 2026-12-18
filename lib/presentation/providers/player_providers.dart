@@ -1,4 +1,3 @@
-
 import 'dart:developer' as dev;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,7 +62,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (notificationStatus.isDenied || notificationStatus.isRestricted) {
       final result = await Permission.notification.request();
       if (!result.isGranted) {
-        dev.log('Notification permission denied - media notification may not show');
+        dev.log(
+            'Notification permission denied - media notification may not show');
       }
     }
 
@@ -91,10 +91,11 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     });
 
     _audioPlayerService.currentIndexStream.listen((index) {
-      if (index != null &&
-          index >= 0 &&
-          index < state.currentQueue.length) {
+      dev.log(
+          '🎵 currentIndexStream fired: index=$index, queueLen=${state.currentQueue.length}, currentIndex=${state.currentIndex}');
+      if (index != null && index >= 0 && index < state.currentQueue.length) {
         final newSong = state.currentQueue[index];
+        dev.log('🎵 Updating state: newSong=${newSong.title}, newIndex=$index');
         state = state.copyWith(
           currentSong: newSong,
           currentIndex: index,
@@ -105,6 +106,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         _trackSongPlay(newSong);
         // Save last session state
         _saveLastSession(newSong);
+      } else {
+        dev.log(
+            '🎵 ⚠️ Index out of bounds or null: index=$index, queueLen=${state.currentQueue.length}');
       }
     });
 
@@ -217,7 +221,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   // =============================================
-  // 🔄 بازیابی جلسه قبلی (برای continueLastPlayback)
+  // 🔄 بازیابی جلسه قبلی (برای continueLastPlayback - cold start)
   // =============================================
   Future<void> restoreLastSession() async {
     final settings = await _isarService.getSettings();
@@ -241,13 +245,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         break;
       case 1: // album
         if (settings.lastPlaybackSourceId != null) {
-          queue = await _isarService.getAlbumSongs(settings.lastPlaybackSourceId!);
+          queue =
+              await _isarService.getAlbumSongs(settings.lastPlaybackSourceId!);
           index = queue.indexWhere((s) => s.id == lastSong.id);
         }
         break;
       case 2: // playlist
         if (settings.lastPlaybackSourceId != null) {
-          queue = await _isarService.getPlaylistSongs(settings.lastPlaybackSourceId!);
+          queue = await _isarService
+              .getPlaylistSongs(settings.lastPlaybackSourceId!);
           index = queue.indexWhere((s) => s.id == lastSong.id);
         }
         break;
@@ -274,6 +280,125 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       if (settings.wasPlaying) {
         await _audioPlayerService.resume();
       }
+    }
+  }
+
+  // =============================================
+  // 🔄 همگام‌سازی با پخش‌کننده Background (برای resume از background)
+  // =============================================
+  Future<void> syncWithBackground() async {
+    dev.log('🔄 syncWithBackground called');
+
+    // بررسی اینکه آیا در audio_service چیزی در حال پخش است
+    final currentIdx = _audioPlayerService.currentIndex;
+    final isPlaying = _audioPlayerService.isPlaying;
+    final queueLen = _audioPlayerService.sequenceLength;
+
+    dev.log(
+        '🔄 Background state: currentIndex=$currentIdx, isPlaying=$isPlaying, queueLen=$queueLen');
+
+    // اگر در background چیزی پخش می‌شود، همگام‌سازی کن
+    if (currentIdx != null && currentIdx >= 0 && queueLen > 0) {
+      bool needsSync = false;
+
+      // چک 1: state خالی است
+      if (state.currentQueue.isEmpty) {
+        dev.log('🔄 State queue is empty');
+        needsSync = true;
+      }
+      // چک 2: currentIndex تغییر کرده
+      else if (state.currentIndex != currentIdx) {
+        dev.log(
+            '🔄 currentIndex changed: ${state.currentIndex} -> $currentIdx');
+        needsSync = true;
+      }
+      // چک 3: صف stale است (instance‌ها از دیتابیس reload شده‌اند، IDها فرق دارند)
+      else if (state.currentQueue.length == queueLen &&
+          currentIdx < state.currentQueue.length) {
+        final bgSongId = state.currentQueue[currentIdx].id;
+        // اگر آهنگ در حال پخش در صف state با آهنگ در دیتابیس متفاوت است (ID فرق دارد)، stale است
+        // چون rescanMusicProvider باعث می‌شود instance‌های جدید با IDهای جدید ساخته شوند
+        final settings = await _isarService.getSettings();
+        if (settings != null &&
+            settings.lastPlaybackSource != null &&
+            settings.lastPlaybackSourceId != null) {
+          List<SongModel> freshQueue = [];
+          switch (settings.lastPlaybackSource!) {
+            case 0:
+              freshQueue = await _isarService.getAllSongs();
+              break;
+            case 1:
+              freshQueue = await _isarService
+                  .getAlbumSongs(settings.lastPlaybackSourceId!);
+              break;
+            case 2:
+              freshQueue = await _isarService
+                  .getPlaylistSongs(settings.lastPlaybackSourceId!);
+              break;
+          }
+          if (freshQueue.length == queueLen && currentIdx < freshQueue.length) {
+            final freshSongId = freshQueue[currentIdx].id;
+            if (bgSongId != freshSongId) {
+              dev.log(
+                  '🔄 Queue is stale: oldId=$bgSongId, freshId=$freshSongId');
+              needsSync = true;
+            }
+          }
+        }
+      }
+
+      if (needsSync) {
+        dev.log('🔄 Restoring queue from database...');
+
+        // باید صف را از دیتابیس بازسازی کنیم بر اساس منبع ذخیره شده
+        final settings = await _isarService.getSettings();
+        if (settings != null &&
+            settings.lastPlaybackSource != null &&
+            settings.lastPlaybackSourceId != null) {
+          List<SongModel> queue = [];
+          int index = currentIdx;
+
+          switch (settings.lastPlaybackSource!) {
+            case 0: // allSongs
+              queue = await _isarService.getAllSongs();
+              break;
+            case 1: // album
+              queue = await _isarService
+                  .getAlbumSongs(settings.lastPlaybackSourceId!);
+              break;
+            case 2: // playlist
+              queue = await _isarService
+                  .getPlaylistSongs(settings.lastPlaybackSourceId!);
+              break;
+          }
+
+          if (queue.isNotEmpty && index < queue.length) {
+            // State را آپدیت کنیم بدون اینکه دوباره پخش شروع کنیم
+            state = state.copyWith(
+              currentQueue: queue,
+              currentIndex: index,
+              currentSong: queue[index],
+              source: PlaybackSource.values[settings.lastPlaybackSource!],
+              sourceId: settings.lastPlaybackSourceId,
+              isPlaying: isPlaying,
+              position: _audioPlayerService.position,
+              duration: _audioPlayerService.duration ?? Duration.zero,
+            );
+
+            // متادیتای نوتیفیکیشن را هم آپدیت کنیم
+            _audioPlayerService.setCurrentMediaItem(queue[index]);
+            dev.log(
+                '🔄 Synced Riverpod state with background: song="${queue[index].title}" (id=${queue[index].id})');
+          }
+        }
+      } else {
+        dev.log('🔄 State already in sync');
+      }
+    }
+
+    // اگر restoreLastSession فعال است اما sync بالا کار نکرد (cold start)، آن را امتحان کن
+    if (state.currentQueue.isEmpty) {
+      await restoreLastSession();
     }
   }
 

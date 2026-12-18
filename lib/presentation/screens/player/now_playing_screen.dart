@@ -1,31 +1,17 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../core/services/artwork_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../core/utils/artwork_cache.dart';
-import '../../../data/datasources/local/audio_query_service.dart';
+import '../../../core/utils/artwork_resolver.dart';
 import '../../../data/datasources/local/isar_service.dart';
 import '../../../data/models/song_model.dart';
 import '../../providers/music_providers.dart';
 import '../../providers/player_providers.dart';
-
-final ArtworkCache _fullArtworkCache = ArtworkCache(maxSize: 30);
-
-// Provider for cached artwork future to avoid race conditions (same as HomeScreen)
-final songArtworkProvider = FutureProvider.family<Uint8List?, String>((ref, filePath) async {
-  final audioQueryService = ref.watch(audioQueryServiceProvider);
-  final song = await ref.watch(allSongsProvider.future).then((songs) => 
-    songs.where((s) => s.filePath == filePath).firstOrNull);
-  if (song == null) return null;
-  final data = await audioQueryService.getArtworkBySong(song);
-  _fullArtworkCache.put(filePath, data);
-  return data;
-});
 
 class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({super.key});
@@ -359,42 +345,28 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   }
 
   Widget _buildAlbumArt(SongModel song, WidgetRef ref) {
-    // Check memory cache first
-    if (_fullArtworkCache.containsKey(song.filePath)) {
-      final cached = _fullArtworkCache.get(song.filePath);
-      if (cached != null) {
-        return Image.memory(
-          cached,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          errorBuilder: (context, error, stack) => _placeholder(),
-        );
-      }
-      return _placeholder();
+    // 1. Check disk cache first (sync - fast)
+    final diskFile = resolveArtworkFileSync(song);
+    if (diskFile != null && diskFile.existsSync()) {
+      return Image.file(
+        diskFile,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stack) => _placeholder(),
+      );
     }
 
-    // Check disk cache (albumArtPath)
-    if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
-      final file = File(song.albumArtPath!);
-      if (file.existsSync()) {
-        return Image.file(
-          file,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          errorBuilder: (context, error, stack) => _placeholder(),
-        );
-      }
-    }
-
-    // Use FutureBuilder with provider to avoid race conditions
+    // 2. Not in cache - show placeholder and trigger background fetch
+    // For now playing screen, we want high quality, so we use a provider
     return Consumer(
       builder: (context, ref, child) {
-        final artworkAsync = ref.watch(songArtworkProvider(song.filePath));
+        final artworkProvider = _songArtworkProvider(song);
+        final artworkAsync = ref.watch(artworkProvider);
         return artworkAsync.when(
-          data: (data) {
-            if (data != null) {
-              return Image.memory(
-                data,
+          data: (file) {
+            if (file != null && file.existsSync()) {
+              return Image.file(
+                file,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (context, error, stack) => _placeholder(),
@@ -407,6 +379,23 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         );
       },
     );
+  }
+
+  // Provider that resolves artwork - checks disk cache, fetches in background if missing
+  FutureProvider<File?> _songArtworkProvider(SongModel song) {
+    return FutureProvider<File?>((ref) async {
+      final artworkService = ref.watch(artworkServiceProvider);
+      
+      // First check if already cached on disk (async check)
+      if (song.albumId != null) {
+        final cached = await ArtworkService.getCachedArtworkFile(song.albumId!);
+        if (cached != null) return cached;
+        
+        // Not cached - fetch and cache in background
+        return await artworkService.fetchAndCacheArtworkForSong(song);
+      }
+      return null;
+    });
   }
 
   Widget _placeholder() {

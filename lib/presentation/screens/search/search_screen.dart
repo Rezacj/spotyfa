@@ -1,20 +1,17 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/artwork_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
-import '../../../core/utils/artwork_cache.dart';
-import '../../../data/datasources/local/audio_query_service.dart';
+import '../../../core/utils/artwork_resolver.dart';
 import '../../../data/models/song_model.dart';
 import '../../providers/music_providers.dart';
 import '../../providers/player_providers.dart';
 import '../../widgets/song_menu.dart';
 import '../player/now_playing_screen.dart';
-
-final ArtworkCache _searchArtworkCache = ArtworkCache(maxSize: 80);
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -175,17 +172,25 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Widget _buildSongTile(SongModel song) {
-    // از currentQueue و currentIndex استفاده می‌کنیم که source of truth هستند
+    // Primary: currentQueue + currentIndex | Fallback: currentSong
     final currentQueue = ref.watch(
       playerProvider.select((state) => state.currentQueue),
     );
     final currentIndex = ref.watch(
       playerProvider.select((state) => state.currentIndex),
     );
-    final currentSongId = (currentIndex >= 0 && currentIndex < currentQueue.length)
-        ? currentQueue[currentIndex].id
-        : null;
-    final isCurrentSong = currentSongId == song.id;
+    final currentSong = ref.watch(
+      playerProvider.select((state) => state.currentSong),
+    );
+
+    int? currentSongId;
+    if (currentIndex >= 0 && currentIndex < currentQueue.length) {
+      currentSongId = currentQueue[currentIndex].id;
+    } else if (currentSong != null) {
+      currentSongId = currentSong.id;
+    }
+
+    final isCurrentSong = currentSongId != null && currentSongId == song.id;
 
     return GestureDetector(
       onTap: () {
@@ -276,56 +281,60 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Widget _buildArtwork(SongModel song) {
-    if (_searchArtworkCache.containsKey(song.filePath)) {
-      final cached = _searchArtworkCache.get(song.filePath);
-      if (cached != null) {
-        return Image.memory(
-          cached,
-          fit: BoxFit.cover,
-          cacheWidth: 96,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.low,
-          errorBuilder: (context, error, stack) => _placeholder(),
-        );
-      }
-      return _placeholder();
+    // 1. Check disk cache first (sync - fast)
+    final diskFile = resolveArtworkFileSync(song);
+    if (diskFile != null && diskFile.existsSync()) {
+      return Image.file(
+        diskFile,
+        fit: BoxFit.cover,
+        cacheWidth: 96,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.low,
+        errorBuilder: (context, error, stack) => _placeholder(),
+      );
     }
 
-    if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
-      final file = File(song.albumArtPath!);
-      if (file.existsSync()) {
-        return Image.file(
-          file,
-          fit: BoxFit.cover,
-          cacheWidth: 96,
-          gaplessPlayback: true,
-          filterQuality: FilterQuality.low,
-          errorBuilder: (context, error, stack) => _placeholder(),
+    // 2. Not in cache - show placeholder and trigger background fetch
+    return Consumer(
+      builder: (context, ref, child) {
+        final artworkProvider = _songArtworkProvider(song);
+        final artworkAsync = ref.watch(artworkProvider);
+        return artworkAsync.when(
+          data: (file) {
+            if (file != null && file.existsSync()) {
+              return Image.file(
+                file,
+                fit: BoxFit.cover,
+                cacheWidth: 96,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.low,
+                errorBuilder: (context, error, stack) => _placeholder(),
+              );
+            }
+            return _placeholder();
+          },
+          loading: () => _placeholder(),
+          error: (error, stack) => _placeholder(),
         );
-      }
-    }
-
-    final audioQueryService = ref.read(audioQueryServiceProvider);
-
-    return FutureBuilder<Uint8List?>(
-      future: audioQueryService.getArtworkBySong(song).then((data) {
-        _searchArtworkCache.put(song.filePath, data);
-        return data;
-      }),
-      builder: (context, snapshot) {
-        if (snapshot.hasData && snapshot.data != null) {
-          return Image.memory(
-            snapshot.data!,
-            fit: BoxFit.cover,
-            cacheWidth: 96,
-            gaplessPlayback: true,
-            filterQuality: FilterQuality.low,
-            errorBuilder: (context, error, stack) => _placeholder(),
-          );
-        }
-        return _placeholder();
       },
     );
+  }
+
+  // Provider that resolves artwork - checks disk cache, fetches in background if missing
+  FutureProvider<File?> _songArtworkProvider(SongModel song) {
+    return FutureProvider<File?>((ref) async {
+      final artworkService = ref.watch(artworkServiceProvider);
+      
+      // First check if already cached on disk (async check)
+      if (song.albumId != null) {
+        final cached = await ArtworkService.getCachedArtworkFile(song.albumId!);
+        if (cached != null) return cached;
+        
+        // Not cached - fetch and cache in background
+        return await artworkService.fetchAndCacheArtworkForSong(song);
+      }
+      return null;
+    });
   }
 
   Widget _placeholder() {

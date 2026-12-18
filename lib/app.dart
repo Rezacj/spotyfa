@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/theme/app_theme.dart';
 import 'main.dart'; // for navigatorKey
 import 'presentation/providers/music_providers.dart';
+import 'presentation/providers/player_providers.dart';
 import 'presentation/screens/albums/albums_screen.dart';
 import 'presentation/screens/home/home_screen.dart';
 import 'presentation/screens/loading/loading_screen.dart';
@@ -44,6 +45,8 @@ class _SpotyFaAppState extends ConsumerState<SpotyFaApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _rescanMusic();
+      // همگام‌سازی state پخش‌کننده با background
+      ref.read(playerProvider.notifier).syncWithBackground();
     }
   }
 

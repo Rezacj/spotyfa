@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/services/artwork_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
+import '../../../core/utils/artwork_resolver.dart';
 import '../../../data/datasources/local/isar_service.dart';
 import '../../../data/models/album_model.dart';
 import '../../../data/models/song_model.dart';
@@ -221,18 +223,65 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
   }
 
   Widget _buildAlbumCover() {
-    if (widget.album.coverPath != null && widget.album.coverPath!.isNotEmpty) {
-      final file = File(widget.album.coverPath!);
-      if (file.existsSync()) {
-        return Image.file(
-          file,
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          errorBuilder: (context, error, stack) => _placeholderCover(),
-        );
-      }
+    // 1. Check disk cache first (sync - fast)
+    final diskFile = resolveAlbumArtworkFileSync(widget.album);
+    if (diskFile != null && diskFile.existsSync()) {
+      return Image.file(
+        diskFile,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stack) => _placeholderCover(),
+      );
     }
-    return _placeholderCover();
+
+    // 2. Not in cache - show placeholder and trigger background fetch
+    return Consumer(
+      builder: (context, ref, child) {
+        final artworkProvider = _albumArtworkProvider(widget.album);
+        final artworkAsync = ref.watch(artworkProvider);
+        return artworkAsync.when(
+          data: (file) {
+            if (file != null && file.existsSync()) {
+              return Image.file(
+                file,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (context, error, stack) => _placeholderCover(),
+              );
+            }
+            return _placeholderCover();
+          },
+          loading: () => _placeholderCover(),
+          error: (error, stack) => _placeholderCover(),
+        );
+      },
+    );
+  }
+
+  // Provider that resolves album artwork - checks disk cache, fetches in background if missing
+  FutureProvider<File?> _albumArtworkProvider(AlbumModel album) {
+    return FutureProvider<File?>((ref) async {
+      final artworkService = ref.watch(artworkServiceProvider);
+      
+      // Extract albumId from the virtual path (format: 'album_123')
+      final virtualPath = album.artworkPath ?? album.coverPath;
+      int? albumId;
+      if (virtualPath != null && virtualPath.startsWith('album_')) {
+        albumId = int.tryParse(virtualPath.substring(6));
+      } else if (album.id != null) {
+        albumId = album.id;
+      }
+      
+      if (albumId != null) {
+        // First check if already cached on disk (async check)
+        final cached = await ArtworkService.getCachedArtworkFile(albumId);
+        if (cached != null) return cached;
+        
+        // Not cached - fetch and cache in background
+        return await artworkService.fetchAndCacheArtworkForAlbum(albumId);
+      }
+      return null;
+    });
   }
 
   Widget _placeholderCover() {
@@ -247,17 +296,25 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
   }
 
   Widget _buildTrackTile(SongModel song, List<SongModel> allSongs, int index) {
-    // از currentQueue و currentIndex استفاده می‌کنیم که source of truth هستند
+    // Primary: currentQueue + currentIndex | Fallback: currentSong
     final currentQueue = ref.watch(
       playerProvider.select((state) => state.currentQueue),
     );
     final currentIndex = ref.watch(
       playerProvider.select((state) => state.currentIndex),
     );
-    final currentSongId = (currentIndex >= 0 && currentIndex < currentQueue.length)
-        ? currentQueue[currentIndex].id
-        : null;
-    final isCurrentSong = currentSongId == song.id;
+    final currentSong = ref.watch(
+      playerProvider.select((state) => state.currentSong),
+    );
+
+    int? currentSongId;
+    if (currentIndex >= 0 && currentIndex < currentQueue.length) {
+      currentSongId = currentQueue[currentIndex].id;
+    } else if (currentSong != null) {
+      currentSongId = currentSong.id;
+    }
+
+    final isCurrentSong = currentSongId != null && currentSongId == song.id;
 
     return GestureDetector(
       onTap: () {

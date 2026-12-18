@@ -1,11 +1,9 @@
-import 'dart:io';
-
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:path_provider/path_provider.dart';
 
+import '../../../core/utils/artwork_resolver.dart';
 import '../../models/song_model.dart';
 import 'audio_query_service.dart';
 import 'audio_service.dart';
@@ -143,28 +141,7 @@ class AudioPlayerService {
   // 🖼️ تبدیل کاور به Uri فایل - کش روی دیسک
   // =============================================
   Future<Uri?> _resolveArtUri(SongModel song) async {
-    if (song.albumArtPath != null && song.albumArtPath!.isNotEmpty) {
-      final file = File(song.albumArtPath!);
-      if (file.existsSync()) return file.uri;
-    }
-
-    if (song.albumId == null) return null;
-
-    try {
-      final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/artwork_${song.albumId}.jpg');
-
-      if (!file.existsSync()) {
-        final bytes = await _audioQueryService.getAlbumArtwork(song.albumId!);
-        if (bytes == null || bytes.isEmpty) return null;
-        await file.writeAsBytes(bytes);
-      }
-
-      return file.uri;
-    } catch (e) {
-      debugPrint('Error resolving artwork uri: $e');
-      return null;
-    }
+    return await resolveArtworkUri(song);
   }
 
 

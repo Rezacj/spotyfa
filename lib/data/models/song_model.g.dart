@@ -72,18 +72,23 @@ const SongModelSchema = CollectionSchema(
       name: r'lastPlayed',
       type: IsarType.dateTime,
     ),
-    r'playCount': PropertySchema(
+    r'mediaStoreAlbumId': PropertySchema(
       id: 11,
+      name: r'mediaStoreAlbumId',
+      type: IsarType.long,
+    ),
+    r'playCount': PropertySchema(
+      id: 12,
       name: r'playCount',
       type: IsarType.long,
     ),
     r'title': PropertySchema(
-      id: 12,
+      id: 13,
       name: r'title',
       type: IsarType.string,
     ),
     r'trackNumber': PropertySchema(
-      id: 13,
+      id: 14,
       name: r'trackNumber',
       type: IsarType.long,
     )
@@ -197,9 +202,10 @@ void _songModelSerialize(
   writer.writeString(offsets[8], object.genre);
   writer.writeBool(offsets[9], object.isFavorite);
   writer.writeDateTime(offsets[10], object.lastPlayed);
-  writer.writeLong(offsets[11], object.playCount);
-  writer.writeString(offsets[12], object.title);
-  writer.writeLong(offsets[13], object.trackNumber);
+  writer.writeLong(offsets[11], object.mediaStoreAlbumId);
+  writer.writeLong(offsets[12], object.playCount);
+  writer.writeString(offsets[13], object.title);
+  writer.writeLong(offsets[14], object.trackNumber);
 }
 
 SongModel _songModelDeserialize(
@@ -221,9 +227,10 @@ SongModel _songModelDeserialize(
   object.id = id;
   object.isFavorite = reader.readBool(offsets[9]);
   object.lastPlayed = reader.readDateTimeOrNull(offsets[10]);
-  object.playCount = reader.readLong(offsets[11]);
-  object.title = reader.readString(offsets[12]);
-  object.trackNumber = reader.readLongOrNull(offsets[13]);
+  object.mediaStoreAlbumId = reader.readLongOrNull(offsets[11]);
+  object.playCount = reader.readLong(offsets[12]);
+  object.title = reader.readString(offsets[13]);
+  object.trackNumber = reader.readLongOrNull(offsets[14]);
   return object;
 }
 
@@ -257,10 +264,12 @@ P _songModelDeserializeProp<P>(
     case 10:
       return (reader.readDateTimeOrNull(offset)) as P;
     case 11:
-      return (reader.readLong(offset)) as P;
+      return (reader.readLongOrNull(offset)) as P;
     case 12:
-      return (reader.readString(offset)) as P;
+      return (reader.readLong(offset)) as P;
     case 13:
+      return (reader.readString(offset)) as P;
+    case 14:
       return (reader.readLongOrNull(offset)) as P;
     default:
       throw IsarError('Unknown property with id $propertyId');
@@ -1777,6 +1786,80 @@ extension SongModelQueryFilter
     });
   }
 
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition>
+      mediaStoreAlbumIdIsNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNull(
+        property: r'mediaStoreAlbumId',
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition>
+      mediaStoreAlbumIdIsNotNull() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(const FilterCondition.isNotNull(
+        property: r'mediaStoreAlbumId',
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition>
+      mediaStoreAlbumIdEqualTo(int? value) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.equalTo(
+        property: r'mediaStoreAlbumId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition>
+      mediaStoreAlbumIdGreaterThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.greaterThan(
+        include: include,
+        property: r'mediaStoreAlbumId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition>
+      mediaStoreAlbumIdLessThan(
+    int? value, {
+    bool include = false,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.lessThan(
+        include: include,
+        property: r'mediaStoreAlbumId',
+        value: value,
+      ));
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterFilterCondition>
+      mediaStoreAlbumIdBetween(
+    int? lower,
+    int? upper, {
+    bool includeLower = true,
+    bool includeUpper = true,
+  }) {
+    return QueryBuilder.apply(this, (query) {
+      return query.addFilterCondition(FilterCondition.between(
+        property: r'mediaStoreAlbumId',
+        lower: lower,
+        includeLower: includeLower,
+        upper: upper,
+        includeUpper: includeUpper,
+      ));
+    });
+  }
+
   QueryBuilder<SongModel, SongModel, QAfterFilterCondition> playCountEqualTo(
       int value) {
     return QueryBuilder.apply(this, (query) {
@@ -2173,6 +2256,19 @@ extension SongModelQuerySortBy on QueryBuilder<SongModel, SongModel, QSortBy> {
     });
   }
 
+  QueryBuilder<SongModel, SongModel, QAfterSortBy> sortByMediaStoreAlbumId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mediaStoreAlbumId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterSortBy>
+      sortByMediaStoreAlbumIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mediaStoreAlbumId', Sort.desc);
+    });
+  }
+
   QueryBuilder<SongModel, SongModel, QAfterSortBy> sortByPlayCount() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'playCount', Sort.asc);
@@ -2356,6 +2452,19 @@ extension SongModelQuerySortThenBy
     });
   }
 
+  QueryBuilder<SongModel, SongModel, QAfterSortBy> thenByMediaStoreAlbumId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mediaStoreAlbumId', Sort.asc);
+    });
+  }
+
+  QueryBuilder<SongModel, SongModel, QAfterSortBy>
+      thenByMediaStoreAlbumIdDesc() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addSortBy(r'mediaStoreAlbumId', Sort.desc);
+    });
+  }
+
   QueryBuilder<SongModel, SongModel, QAfterSortBy> thenByPlayCount() {
     return QueryBuilder.apply(this, (query) {
       return query.addSortBy(r'playCount', Sort.asc);
@@ -2466,6 +2575,12 @@ extension SongModelQueryWhereDistinct
     });
   }
 
+  QueryBuilder<SongModel, SongModel, QDistinct> distinctByMediaStoreAlbumId() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addDistinctBy(r'mediaStoreAlbumId');
+    });
+  }
+
   QueryBuilder<SongModel, SongModel, QDistinct> distinctByPlayCount() {
     return QueryBuilder.apply(this, (query) {
       return query.addDistinctBy(r'playCount');
@@ -2557,6 +2672,12 @@ extension SongModelQueryProperty
   QueryBuilder<SongModel, DateTime?, QQueryOperations> lastPlayedProperty() {
     return QueryBuilder.apply(this, (query) {
       return query.addPropertyName(r'lastPlayed');
+    });
+  }
+
+  QueryBuilder<SongModel, int?, QQueryOperations> mediaStoreAlbumIdProperty() {
+    return QueryBuilder.apply(this, (query) {
+      return query.addPropertyName(r'mediaStoreAlbumId');
     });
   }
 
