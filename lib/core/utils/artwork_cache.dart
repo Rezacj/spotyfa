@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:on_audio_query/on_audio_query.dart';
@@ -9,6 +10,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:spotyfa/core/utils/default_artwork_service.dart';
 
 enum ArtworkQuality { thumbnail, highRes }
+
+/// Diagnostic helper for artwork cache tracing
+void _logArtwork(String message) {
+  debugPrint('ARTWORK_DEBUG: $message');
+}
 
 /// Quality-aware, dual-tier offline artwork cache with deterministic 5-preset
 /// built-in fallback covers.
@@ -406,7 +412,12 @@ class ArtworkCache {
     }
   }
 
-  /// Returns a file URI for Android notification / lock-screen MediaItem artwork.
+  /// Returns a file:// URI for Android notification / lock-screen MediaItem artwork.
+  /// audio_service converts file:// artUri values into its `artCacheFile` extra,
+  /// and its Android AudioService decodes the app-private file directly into the
+  /// MediaSession bitmap. This avoids FileProvider content:// resolution issues
+  /// (the cache lives under getApplicationDocumentsDirectory(), which is not
+  /// covered by the manifest's `<files-path>` declaration).
   /// Always falls back to the deterministic built-in cover asset file if
   /// embedded or MediaStore art is unavailable.
   static Future<Uri?> getArtworkFileUri(
@@ -416,25 +427,48 @@ class ArtworkCache {
     String? artist,
     ArtworkQuality quality = ArtworkQuality.highRes,
   }) async {
+    _logArtwork('[getArtworkFileUri] START songId=$songId quality=$quality uri=$uri');
     final dir = await _getDiskCacheDir();
-    if (dir == null) return null;
+    if (dir == null) {
+      _logArtwork('[getArtworkFileUri] dir=null songId=$songId');
+      return null;
+    }
 
     final bytes = await getArtworkBytes(songId, uri: uri, quality: quality);
+    _logArtwork('[getArtworkFileUri] getArtworkBytes songId=$songId bytes=${bytes?.length ?? "null"}');
     if (bytes != null && bytes.isNotEmpty) {
       final file = File(p.join(dir.path, '${_cacheKey(songId, quality)}.jpg'));
       if (!file.existsSync()) {
         await file.writeAsBytes(bytes, flush: true);
+        _logArtwork('[getArtworkFileUri] wrote file songId=$songId path=${file.path} size=${file.lengthSync()}');
+      } else {
+        _logArtwork('[getArtworkFileUri] file exists songId=$songId size=${file.lengthSync()}');
       }
-      return Uri.file(file.path);
+      // Use a file:// URI so audio_service forwards the absolute file path to
+      // its Android AudioService, which decodes it directly from app-private
+      // storage into the MediaSession artwork bitmap.
+      final fileUri = Uri.file(file.path);
+      _logArtwork('[getArtworkFileUri] returning fileUri=$fileUri');
+      return fileUri;
     }
 
-    return await DefaultArtworkService.getFallbackFileUri(
+    _logArtwork('[getArtworkFileUri] no embedded art, trying fallback songId=$songId');
+    // For fallback artwork, also use file:// (fallback files are in same cache dir)
+    final fallbackUri = await DefaultArtworkService.getFallbackFileUri(
       songId: songId,
       cacheDir: dir,
       uri: uri,
       title: title,
       artist: artist,
     );
+    _logArtwork('[getArtworkFileUri] fallbackUri=$fallbackUri');
+    if (fallbackUri != null &&
+        (fallbackUri.scheme == 'file' || fallbackUri.scheme == 'content')) {
+      _logArtwork('[getArtworkFileUri] returning fallbackUri=$fallbackUri');
+      return fallbackUri;
+    }
+    _logArtwork('[getArtworkFileUri] returning null');
+    return fallbackUri;
   }
 
   static Widget buildArtwork(

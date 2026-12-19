@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:spotyfa/data/datasources/local/audio_player_service.dart';
@@ -6,6 +7,14 @@ import 'package:spotyfa/data/datasources/local/shared_prefs_service.dart';
 import 'package:spotyfa/data/models/song_model.dart';
 import 'package:spotyfa/data/repositories/music_repository_impl.dart';
 import 'package:spotyfa/presentation/providers/music_providers.dart';
+
+/// Diagnostic helper for track selection race tracing
+void _logTrackSelection(String message, {DateTime? start}) {
+  final now = DateTime.now();
+  final ts = now.millisecondsSinceEpoch % 1000000;
+  final elapsed = start != null ? now.difference(start).inMilliseconds : 0;
+  debugPrint('TRACK_SELECTION_TRACE: $message [ts=${ts}ms elapsed=${elapsed}ms]');
+}
 
 class CurrentPlayerState {
   final SongModel? currentSong;
@@ -141,9 +150,23 @@ class PlayerNotifier extends StateNotifier<CurrentPlayerState> {
     _subscriptions.add(
       _playerService.currentIndexStream.listen((idx) {
         if (!mounted || idx == null) return;
+        _logTrackSelection(
+          '[currentIndexStream] idx=$idx currentSong=${state.currentSong?.audioId} '
+          'currentIndex=${state.currentIndex} playlistLen=${state.playlist.length}',
+        );
+        // The service only emits verified events: the active playlist has
+        // finished installing and the requested initialIndex has settled, so
+        // this index is authoritative for the current playlist.
         final list = state.playlist;
-        if (idx >= 0 && idx < list.length) {
-          final song = list[idx];
+        if (idx < 0 || idx >= list.length) return;
+        final song = list[idx];
+        if (song.audioId == state.currentSong?.audioId) {
+          if (state.currentIndex != idx) {
+            _logTrackSelection('[currentIndexStream] MATCH - updating index only to $idx');
+            state = state.copyWith(currentIndex: idx);
+          }
+        } else {
+          _logTrackSelection('[currentIndexStream] updating to song=${song.audioId} idx=$idx');
           state = state.copyWith(currentIndex: idx, currentSong: song);
           _prefs.setLastPlayedSongId(song.audioId);
           _repo.recordSongPlay(song.audioId);
@@ -174,24 +197,38 @@ class PlayerNotifier extends StateNotifier<CurrentPlayerState> {
 
   /// Restores the last played track and position at startup without auto-playing.
   Future<void> restoreLastPlayedIfNeeded(List<SongModel> allSongs) async {
+    _logTrackSelection('[restoreLastPlayedIfNeeded] START restored=$_restoredLastSession currentSong=${state.currentSong?.audioId} allSongs=${allSongs.length}');
     if (_restoredLastSession || state.currentSong != null || allSongs.isEmpty) {
+      _logTrackSelection('[restoreLastPlayedIfNeeded] SKIPPED restored=$_restoredLastSession');
       return;
     }
     _restoredLastSession = true;
 
     final lastId = _prefs.getLastPlayedSongId();
-    if (lastId == null) return;
+    if (lastId == null) {
+      _logTrackSelection('[restoreLastPlayedIfNeeded] NO LAST SONG ID');
+      return;
+    }
 
     final index = allSongs.indexWhere((s) => s.audioId == lastId);
-    if (index < 0) return;
+    if (index < 0) {
+      _logTrackSelection('[restoreLastPlayedIfNeeded] LAST SONG NOT FOUND id=$lastId');
+      return;
+    }
 
     final song = allSongs[index];
-    if (!_repo.isSongPlayable(song)) return;
+    if (!_repo.isSongPlayable(song)) {
+      _logTrackSelection('[restoreLastPlayedIfNeeded] LAST SONG NOT PLAYABLE id=$lastId');
+      return;
+    }
 
     final lastPosMs = _prefs.getLastPlayedPositionMs();
     final initialPosition = lastPosMs > 0
         ? Duration(milliseconds: lastPosMs)
         : Duration.zero;
+
+    // Gate native index events until this playlist has been installed.
+    _playerService.beginPlaylistSelection();
 
     state = state.copyWith(
       currentSong: song,
@@ -210,10 +247,12 @@ class PlayerNotifier extends StateNotifier<CurrentPlayerState> {
   }
 
   Future<void> playSong(SongModel song, {List<SongModel>? playlist}) async {
+    _logTrackSelection('[playSong] START songId=${song.audioId} songTitle="${song.title}" playlistProvided=${playlist != null} currentSong=${state.currentSong?.audioId}', start: DateTime.now());
     if (!_repo.isSongPlayable(song)) {
       state = state.copyWith(
         errorMessage: 'فایل "${song.title}" یافت نشد یا حذف شده است.',
       );
+      _logTrackSelection('[playSong] NOT PLAYABLE songId=${song.audioId}');
       return;
     }
 
@@ -221,19 +260,29 @@ class PlayerNotifier extends StateNotifier<CurrentPlayerState> {
     final index = list.indexWhere((s) => s.audioId == song.audioId);
     final resolvedIndex = index >= 0 ? index : 0;
 
+    // Gate native index events immediately (before the optimistic UI update)
+    // until the new playlist is installed and settles on resolvedIndex.
+    _playerService.beginPlaylistSelection();
+
     state = state.copyWith(
       currentSong: song,
       playlist: list,
       currentIndex: resolvedIndex,
       clearError: true,
     );
+    _logTrackSelection('[playSong] optimistic state updated songId=${song.audioId} index=$resolvedIndex');
 
     await _prefs.setLastPlayedSongId(song.audioId);
     await _prefs.setLastPlayedPositionMs(0);
     await _repo.recordSongPlay(song.audioId);
     _ref.invalidate(recentlyPlayedSongsProvider);
 
+    _logTrackSelection('[playSong] calling setPlaylist');
     await _playerService.setPlaylist(list, resolvedIndex);
+    _logTrackSelection(
+      '[playSong] setPlaylist returned installed=${_playerService.isPlaylistInstalled} '
+      'songId=${state.currentSong?.audioId} index=${state.currentIndex}',
+    );
   }
 
   Future<void> playPause() async {

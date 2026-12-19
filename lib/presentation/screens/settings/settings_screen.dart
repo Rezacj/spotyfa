@@ -124,57 +124,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _editUserName() async {
     final settings = ref.read(settingsProvider);
     final isEn = settings.localeCode == 'en';
-    final controller = TextEditingController(text: settings.userName);
 
     final updated = await showDialog<String>(
       context: context,
-      builder: (ctx) => GlassDialog(
-        title: Text(
-          isEn ? 'Your Name' : 'نام شما',
-          style: AppTextStyles.titleLarge,
-        ),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          style: const TextStyle(color: Colors.white),
-          decoration: InputDecoration(
-            hintText: isEn ? 'Enter your name' : 'نام خود را بنویسید...',
-            hintStyle: const TextStyle(color: AppColors.textMuted),
-            filled: true,
-            fillColor: AppColors.surface,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: const BorderSide(color: AppColors.primary),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(
-              isEn ? 'Cancel' : 'انصراف',
-              style: const TextStyle(color: AppColors.textSecondary),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.black,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: Text(isEn ? 'Save' : 'ذخیره'),
-          ),
-        ],
+      builder: (_) => _EditUserNameDialog(
+        initialName: settings.userName,
+        isEn: isEn,
       ),
     );
 
-    controller.dispose();
-    if (updated != null && updated.isNotEmpty) {
+    if (!mounted || updated == null || updated.isEmpty) return;
+
+    try {
       await ref.read(settingsProvider.notifier).setUserName(updated);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isEn
+                ? 'Could not save your name. Please try again.'
+                : 'امکان ذخیره نام وجود ندارد. لطفاً دوباره تلاش کنید.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 
@@ -746,6 +720,100 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _EditUserNameDialog extends StatefulWidget {
+  final String initialName;
+  final bool isEn;
+
+  const _EditUserNameDialog({required this.initialName, required this.isEn});
+
+  @override
+  State<_EditUserNameDialog> createState() => _EditUserNameDialogState();
+}
+
+class _EditUserNameDialogState extends State<_EditUserNameDialog> {
+  late final TextEditingController _controller;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _controller.text.trim();
+    if (name.isEmpty) {
+      setState(() {
+        _errorText = widget.isEn
+            ? 'Please enter your name.'
+            : 'لطفاً نام خود را وارد کنید.';
+      });
+      return;
+    }
+    Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassDialog(
+      title: Text(
+        widget.isEn ? 'Your Name' : 'نام شما',
+        style: AppTextStyles.titleLarge,
+      ),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        onChanged: (_) {
+          if (_errorText != null) {
+            setState(() => _errorText = null);
+          }
+        },
+        style: const TextStyle(color: Colors.white),
+        decoration: InputDecoration(
+          hintText: widget.isEn ? 'Enter your name' : 'نام خود را بنویسید...',
+          hintStyle: const TextStyle(color: AppColors.textMuted),
+          errorText: _errorText,
+          filled: true,
+          fillColor: AppColors.surface,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: AppColors.primary),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(
+            widget.isEn ? 'Cancel' : 'انصراف',
+            style: const TextStyle(color: AppColors.textSecondary),
+          ),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppColors.primary,
+            foregroundColor: Colors.black,
+          ),
+          onPressed: _submit,
+          child: Text(widget.isEn ? 'Save' : 'ذخیره'),
+        ),
+      ],
     );
   }
 }

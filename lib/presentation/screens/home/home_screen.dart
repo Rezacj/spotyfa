@@ -9,9 +9,9 @@ import 'package:spotyfa/data/models/song_model.dart';
 import 'package:spotyfa/presentation/providers/music_providers.dart';
 import 'package:spotyfa/presentation/providers/player_providers.dart';
 import 'package:spotyfa/presentation/screens/albums/album_detail_screen.dart';
-import 'package:spotyfa/presentation/widgets/add_to_playlist_sheet.dart';
 import 'package:spotyfa/presentation/widgets/audio_equalizer_bars.dart';
 import 'package:spotyfa/presentation/widgets/glass_surface.dart';
+import 'package:spotyfa/presentation/widgets/song_context_modal.dart';
 
 class HomeScreen extends ConsumerWidget {
   final VoidCallback? onOpenAlbumsTab;
@@ -27,7 +27,6 @@ class HomeScreen extends ConsumerWidget {
     final isEn = ref.watch(
       settingsProvider.select((s) => s.localeCode == 'en'),
     );
-    final userName = ref.watch(settingsProvider.select((s) => s.userName));
     final currentAudioId = ref.watch(
       playerNotifierProvider.select((s) => s.currentSong?.audioId),
     );
@@ -108,26 +107,15 @@ class HomeScreen extends ConsumerWidget {
                     .toggleFavoriteForSong(song.audioId);
               },
             ),
-            IconButton(
-              constraints: compact
-                  ? const BoxConstraints.tightFor(width: 34, height: 34)
-                  : null,
-              padding: compact ? EdgeInsets.zero : const EdgeInsets.all(6),
-              icon: Icon(
-                Icons.playlist_add_rounded,
-                size: compact ? 18 : 20,
-                color: AppColors.textSecondary,
-              ),
-              onPressed: () {
-                AddToPlaylistSheet.show(context, song);
-              },
-            ),
           ],
         ),
         onTap: () {
           ref
               .read(playerNotifierProvider.notifier)
               .playSong(song, playlist: allSongs);
+        },
+        onLongPress: () {
+          SongContextModal.show(context, song);
         },
       );
 
@@ -173,9 +161,7 @@ class HomeScreen extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  userName.isNotEmpty
-                      ? (isEn ? 'Hello, $userName' : 'درود، $userName!')
-                      : (isEn ? 'Music Library' : 'کتابخانه موسیقی'),
+                  isEn ? 'Music Library' : 'کتابخانه موسیقی',
                   style: compact
                       ? AppTextStyles.titleLarge.copyWith(fontSize: 19)
                       : AppTextStyles.displayMedium,

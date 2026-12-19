@@ -11,6 +11,31 @@ import 'package:spotyfa/core/utils/artwork_cache.dart';
 import 'package:spotyfa/data/models/settings_model.dart';
 import 'package:spotyfa/data/models/song_model.dart';
 
+/// Creates the Android notification channel for media playback.
+/// Must be called before AudioService.init() to ensure the channel exists.
+Future<void> _ensureNotificationChannel() async {
+  if (!Platform.isAndroid) return;
+  
+  const channelId = 'com.spotyfa.app.channel.audio';
+  const channelName = 'SpotyFa Music Playback';
+  const channelDescription = 'Background music playback and lock-screen controls';
+  
+  try {
+    const MethodChannel channel = MethodChannel('com.spotyfa.app/notification');
+    await channel.invokeMethod('createNotificationChannel', {
+      'id': channelId,
+      'name': channelName,
+      'description': channelDescription,
+      'importance': 3, // IMPORTANCE_LOW - media playback channels should be low priority
+    });
+    debugPrint('AUDIO_INIT_DEBUG: Notification channel created/verified');
+  } on PlatformException catch (e) {
+    debugPrint('AUDIO_INIT_DEBUG: Notification channel creation failed: ${e.message}');
+  } catch (e) {
+    debugPrint('AUDIO_INIT_DEBUG: Notification channel error: $e');
+  }
+}
+
 /// Diagnostic helper for AudioPlayerService initialization
 void _logInit(String message, {DateTime? start}) {
   final elapsed = start != null
@@ -30,6 +55,38 @@ void _logInitError(
       : 0;
   debugPrint('AUDIO_INIT_DEBUG ERROR: $message (${elapsed}ms) - $error');
   debugPrint('AUDIO_INIT_DEBUG STACK: $stackTrace');
+}
+
+/// Diagnostic helper for playback lifecycle tracing
+void _logPlayback(String message, {DateTime? start}) {
+  final elapsed = start != null
+      ? DateTime.now().difference(start).inMilliseconds
+      : 0;
+  debugPrint('AUDIO_PLAYBACK_DEBUG: $message (${elapsed}ms)');
+}
+
+/// Diagnostic helper for initial volume trace
+void _logInitialVolume(String message, {DateTime? start}) {
+  final now = DateTime.now();
+  final ts = now.millisecondsSinceEpoch % 1000000;
+  final elapsed = start != null ? now.difference(start).inMilliseconds : 0;
+  debugPrint('INITIAL_VOLUME_TRACE: $message [ts=${ts}ms elapsed=${elapsed}ms]');
+}
+
+/// Diagnostic helper for track selection synchronization trace
+void _logTrackSelection(String message, {DateTime? start}) {
+  final now = DateTime.now();
+  final ts = now.millisecondsSinceEpoch % 1000000;
+  final elapsed = start != null ? now.difference(start).inMilliseconds : 0;
+  debugPrint('TRACK_SELECTION_TRACE: $message [ts=${ts}ms elapsed=${elapsed}ms]');
+}
+
+/// Diagnostic helper for playback race trace
+void _logPlaybackRace(String message, {DateTime? start}) {
+  final now = DateTime.now();
+  final ts = now.millisecondsSinceEpoch % 1000000;
+  final elapsed = start != null ? now.difference(start).inMilliseconds : 0;
+  debugPrint('PLAYBACK_RACE_TRACE: $message [ts=${ts}ms elapsed=${elapsed}ms]');
 }
 
 final audioPlayerServiceProvider = Provider<AudioPlayerService>((ref) {
@@ -72,6 +129,27 @@ class AudioPlayerService {
   /// Whether DSP initialization has been attempted for the current session.
   bool _dspInitialized = false;
 
+  /// Completes once the correct volume has been applied to the active native
+  /// player. All paths that can start playback must await this completer to
+  /// ensure no audio sample is heard before the correct volume is in place.
+  Completer<void>? _volumeReadyCompleter;
+
+  /// Monotonic token for the most recent user playlist selection/install.
+  int _playlistInstallToken = 0;
+
+  /// True only after the active playlist load has completed and the native
+  /// player has been positioned at the requested initial index.
+  bool _playlistInstalled = false;
+
+  /// True when a transient pre-seek index event (ExoPlayer reports index 0
+  /// before applying the requested initial index) may still arrive.
+  bool _awaitingInitialIndex = false;
+  int? _expectedInitialIndex;
+
+  /// Deduplicates one-time DSP initialization across ready/session triggers.
+  Future<void>? _dspInitFuture;
+
+  StreamSubscription<int?>? _androidSessionSub;
   StreamSubscription<PlayerState>? _playerStateSub;
 
   AudioPlayerService() {
@@ -80,6 +158,45 @@ class AudioPlayerService {
         androidAudioEffects: [_equalizer, _loudnessEnhancer],
       ),
     );
+    // Set volume to 0 immediately to prevent any audio output at full volume
+    // before restorePreferences() applies the user's saved volume.
+    // This is a critical guard against startup volume spikes.
+    unawaited(_player.setVolume(0.0));
+    // Volume ready completer starts incomplete; it will be completed in
+    // _ensureVolumeReady() after the native platform is active and volume
+    // has been set to _userVolume.
+    _volumeReadyCompleter = Completer<void>();
+
+    // Native AudioEffects (Equalizer/LoudnessEnhancer) are created and
+    // destroyed whenever ExoPlayer's audio session ID changes. just_audio's
+    // native setAudioSessionId() clears and recreates effects from the
+    // InitRequest snapshot (enabled/targetGain captured at platform
+    // activation), so re-apply the latest DSP settings against the live
+    // session whenever it becomes available or changes.
+    _androidSessionSub = _player.androidAudioSessionIdStream.listen((sessionId) {
+      _logInitialVolume(
+        'androidAudioSessionId changed -> $sessionId '
+        '(native effects recreated) playerVol=${_player.volume}',
+      );
+      if (sessionId == null) return;
+      final inFlight = _dspInitFuture;
+      if (inFlight != null) {
+        // Re-apply once the in-flight initialization completes so effects
+        // recreated for this session end up with the computed gains.
+        unawaited(
+          inFlight.whenComplete(() {
+            if (_latestSettings != null &&
+                _player.androidAudioSessionId == sessionId) {
+              unawaited(applyDspSettings(_latestSettings!));
+            }
+          }),
+        );
+      } else if (_dspInitialized && _latestSettings != null) {
+        unawaited(applyDspSettings(_latestSettings!));
+      } else if (_pendingDspSettings != null) {
+        unawaited(_ensureDspInitialized());
+      }
+    });
   }
 
   AudioPlayer get player => _player;
@@ -90,7 +207,64 @@ class AudioPlayerService {
   Stream<Duration?> get durationStream => _player.durationStream;
   Stream<bool> get shuffleModeEnabledStream => _player.shuffleModeEnabledStream;
   Stream<LoopMode> get loopModeStream => _player.loopModeStream;
-  Stream<int?> get currentIndexStream => _player.currentIndexStream;
+  /// Verified playlist index stream. Native index events are only emitted
+  /// after the active playlist has finished installing, and transient
+  /// pre-seek events (e.g. index 0 before seeking to initialIndex 6) are
+  /// suppressed so they cannot be applied against the newly selected playlist.
+  Stream<int?> get currentIndexStream =>
+      _player.currentIndexStream.where((index) {
+        if (index == null) return false;
+        return _acceptCurrentIndexEvent(index);
+      });
+
+  /// Whether the active playlist load has completed and its requested initial
+  /// index has been installed. Native index events are only trustworthy while
+  /// this is true.
+  bool get isPlaylistInstalled => _playlistInstalled;
+
+  /// Marks the start of a user-driven playlist selection. Called before the
+  /// optimistic UI update so stale index events from the previous playlist are
+  /// gated immediately, even before setPlaylist() starts executing.
+  void beginPlaylistSelection() {
+    _playlistInstallToken++;
+    _playlistInstalled = false;
+    _awaitingInitialIndex = false;
+    _expectedInitialIndex = null;
+    _logPlaybackRace(
+      'beginPlaylistSelection token=$_playlistInstallToken — index events gated',
+    );
+  }
+
+  /// Single validation gate used by both the service's exposed
+  /// [currentIndexStream] and [SpotyFaAudioHandler]'s raw native listener.
+  bool shouldPublishNativeIndex(int index) =>
+      _acceptCurrentIndexEvent(index);
+
+  bool _acceptCurrentIndexEvent(int index) {
+    if (!_playlistInstalled) {
+      _logTrackSelection(
+        '[currentIndex] SUPPRESSED index=$index while playlist installing '
+        '(token=$_playlistInstallToken requested=$_expectedInitialIndex)',
+      );
+      return false;
+    }
+    if (_awaitingInitialIndex) {
+      if (index != _expectedInitialIndex) {
+        _logTrackSelection(
+          '[currentIndex] SUPPRESSED stale index=$index before initial index '
+          'settled (expected=$_expectedInitialIndex token=$_playlistInstallToken)',
+        );
+        return false;
+      }
+      _awaitingInitialIndex = false;
+      _logTrackSelection(
+        '[currentIndex] CONFIRMED initial index=$index '
+        '(token=$_playlistInstallToken)',
+      );
+    }
+    return true;
+  }
+
   Stream<Duration?> get sleepRemainingStream =>
       _sleepRemainingController.stream;
   Stream<String> get errorStream => _errorController.stream;
@@ -149,6 +323,7 @@ class AudioPlayerService {
 
     try {
       _noisySub = _audioSession!.becomingNoisyEventStream.listen((_) {
+        _logInitialVolume('becomingNoisyEventStream -> pause()');
         pause();
       });
 
@@ -156,22 +331,26 @@ class AudioPlayerService {
         if (event.begin) {
           switch (event.type) {
             case AudioInterruptionType.duck:
+              _logInitialVolume('interruption duck -> setVolume(_userVolume * 0.3)');
               _player.setVolume((_userVolume * 0.3).clamp(0.0, 1.0));
               break;
             case AudioInterruptionType.pause:
             case AudioInterruptionType.unknown:
               _resumeAfterInterruption = _player.playing;
+              _logInitialVolume('interruption pause/unknown -> pause() _resumeAfterInterruption=$_resumeAfterInterruption');
               pause();
               break;
           }
         } else {
           switch (event.type) {
             case AudioInterruptionType.duck:
+              _logInitialVolume('interruption duck end -> setVolume(_userVolume)');
               _player.setVolume(_userVolume);
               break;
             case AudioInterruptionType.pause:
               if (_resumeAfterInterruption) {
                 _resumeAfterInterruption = false;
+                _logInitialVolume('interruption pause end -> play()');
                 play();
               }
               break;
@@ -187,6 +366,11 @@ class AudioPlayerService {
       // Continue gracefully without crashing playback
     }
 
+    // Ensure notification channel exists before starting AudioService
+    _logInit('Creating notification channel', start: initStart);
+    await _ensureNotificationChannel();
+    _logInit('Notification channel ready', start: initStart);
+
     // Initialize native Android MediaStyle notification & lock-screen handler
     _logInit('AudioService.init', start: initStart);
     final audioServiceStart = DateTime.now();
@@ -198,7 +382,7 @@ class AudioPlayerService {
           androidNotificationChannelName: 'SpotyFa Music Playback',
           androidNotificationChannelDescription:
               'Background music playback and lock-screen controls',
-          androidNotificationIcon: 'drawable/ic_stat_music_note',
+          androidNotificationIcon: 'mipmap/ic_stat_music_note',
           androidNotificationOngoing: true,
           androidStopForegroundOnPause: true,
           androidShowNotificationBadge: true,
@@ -241,15 +425,15 @@ class AudioPlayerService {
     _latestSettings = settings;
     _userVolume = settings.playbackVolume.clamp(0.0, 1.0);
     _logInit(
-      'Settings: eqEnabled=${settings.eqEnabled}, bassEnabled=${settings.bassEnabled}, vocalClarityEnabled=${settings.vocalClarityEnabled}',
+      'restorePreferences: eqEnabled=${settings.eqEnabled}, bassEnabled=${settings.bassEnabled}, vocalClarityEnabled=${settings.vocalClarityEnabled}, playbackVolume=${settings.playbackVolume} _userVolume=$_userVolume playerVol=${_player.volume}',
       start: start,
     );
 
-    _logInit('_player.setVolume', start: start);
+    _logInit('_player.setVolume BEFORE', start: start);
     final volStart = DateTime.now();
     try {
       await _player.setVolume(_userVolume);
-      _logInit('_player.setVolume completed', start: volStart);
+      _logInit('_player.setVolume AFTER _userVolume=$_userVolume playerVol=${_player.volume}', start: volStart);
     } catch (e, st) {
       _logInitError('_player.setVolume error', e, st, start: volStart);
     }
@@ -290,7 +474,29 @@ class AudioPlayerService {
     _logInit('restorePreferences completed (DSP deferred)', start: start);
   }
 
-  /// Sets up a listener to initialize DSP when the player becomes active.
+  /// Runs the one-time DSP initialization exactly once. All triggers (player
+  /// ready, audio session available, pre-play checkpoint) share the same
+  /// future so effects are never enabled by two overlapping initializations.
+  Future<void> _ensureDspInitialized() {
+    final existing = _dspInitFuture;
+    if (existing != null) return existing;
+    if (_dspInitialized) return Future.value();
+    final settings = _latestSettings ?? _pendingDspSettings;
+    if (settings == null) return Future.value();
+    _pendingDspSettings = null;
+    final future = applyDspSettings(settings).then((_) {
+      _dspInitialized = true;
+      _logInit('DSP initialization completed (dspInitialized=true)');
+    }).catchError((Object e, StackTrace st) {
+      _logInitError('DSP initialization failed', e, st);
+    }).whenComplete(() {
+      _dspInitFuture = null;
+    });
+    _dspInitFuture = future;
+    return future;
+  }
+
+  /// Sets up listeners to initialize DSP when the player/session is active.
   void _setupLazyDspInitialization() {
     if (_playerStateSub != null) return; // Already set up
 
@@ -298,33 +504,26 @@ class AudioPlayerService {
     final currentState = _player.playerState;
     if (currentState.processingState == ProcessingState.ready &&
         !_dspInitialized &&
-        _pendingDspSettings != null) {
+        (_pendingDspSettings != null || _latestSettings != null)) {
       _logInit('Player already ready — initializing DSP immediately');
-      final settings = _pendingDspSettings!;
-      _pendingDspSettings = null;
-      unawaited(
-        applyDspSettings(settings).then((_) {
-          _dspInitialized = true;
-          _logInit('Immediate DSP initialization completed');
-        }),
-      );
+      unawaited(_ensureDspInitialized());
     }
 
     _playerStateSub = _player.playerStateStream.listen(
       (state) {
+        _logInitialVolume(
+          'playerState processing=${state.processingState} playing=${state.playing} '
+          'playerVol=${_player.volume} sessionId=${_player.androidAudioSessionId} '
+          'eqEnabledDart=${_equalizer.enabled} leEnabledDart=${_loudnessEnhancer.enabled}',
+        );
         if (state.processingState == ProcessingState.ready &&
             !_dspInitialized &&
-            _pendingDspSettings != null) {
-          _logInit('Player ready — initializing DSP lazily');
-          final settings = _pendingDspSettings!;
-          _pendingDspSettings = null;
-          // Fire-and-forget; errors are logged inside applyDspSettings
-          unawaited(
-            applyDspSettings(settings).then((_) {
-              _dspInitialized = true;
-              _logInit('Lazy DSP initialization completed');
-            }),
+            (_pendingDspSettings != null || _latestSettings != null)) {
+          _logInit(
+            'Player ready — ensuring DSP initialization '
+            '(eqEnabledDart=${_equalizer.enabled})',
           );
+          unawaited(_ensureDspInitialized());
         }
       },
       onError: (e, st) {
@@ -349,23 +548,6 @@ class AudioPlayerService {
 
     try {
       if (anyDspActive) {
-        _logInit('_equalizer.setEnabled(true)', start: start);
-        final eqEnableStart = DateTime.now();
-        try {
-          await _equalizer.setEnabled(true);
-          _logInit(
-            '_equalizer.setEnabled(true) completed',
-            start: eqEnableStart,
-          );
-        } catch (e, st) {
-          _logInitError(
-            '_equalizer.setEnabled(true) error',
-            e,
-            st,
-            start: eqEnableStart,
-          );
-        }
-
         _logInit('_equalizer.parameters (with timeout)', start: start);
         final paramsStart = DateTime.now();
         AndroidEqualizerParameters? params;
@@ -434,6 +616,25 @@ class AudioPlayerService {
           start: dspStart,
         );
 
+        // Determine whether the computed curve requires the hardware
+        // equalizer at all. A neutral curve must leave the device Equalizer
+        // bypassed: enabling a fresh Equalizer activates the device's default
+        // preset (e.g. Xiaomi/MIUI default bass boost) until band levels are
+        // overwritten, which is audible as a loud-start-then-drop on the very
+        // first playback after cold launch.
+        final needsEqualizer = dsp.effectiveBandsDb.any(
+          (gainDb) => gainDb.abs() > 0.01,
+        );
+        _logInitialVolume(
+          'DSP apply: eqEnabledDart=${_equalizer.enabled} eqSettingsEnabled=${settings.eqEnabled} '
+          'needsEqualizer=$needsEqualizer effectiveBandsDb=${dsp.effectiveBandsDb} '
+          'compDb=${dsp.loudnessCompensationDb} '
+          'sessionId=${_player.androidAudioSessionId} playerVol=${_player.volume}',
+          start: start,
+        );
+
+        // Write band gains BEFORE enabling the Equalizer so the device
+        // default preset is never the active curve when audio is audible.
         for (var i = 0; i < params.bands.length; i++) {
           final band = params.bands[i];
           _logInit(
@@ -455,26 +656,60 @@ class AudioPlayerService {
           }
         }
 
-        final compDb = dsp.loudnessCompensationDb;
-        _logInit('loudnessCompensationDb=$compDb', start: start);
-        if (compDb > 0.05) {
-          _logInit('_loudnessEnhancer.setEnabled(true)', start: start);
-          final leEnableStart = DateTime.now();
+        // Enable the hardware EQ last, and only for a non-neutral curve.
+        if (!needsEqualizer) {
+          if (_equalizer.enabled) {
+            _logInitialVolume(
+              'EQ bypass: disabling hardware Equalizer (neutral curve)',
+              start: start,
+            );
+            try {
+              await _equalizer.setEnabled(false);
+              _logInitialVolume(
+                'EQ bypass: _equalizer.setEnabled(false) completed',
+                start: start,
+              );
+            } catch (e, st) {
+              _logInitError(
+                '_equalizer.setEnabled(false) error',
+                e,
+                st,
+                start: start,
+              );
+            }
+          } else {
+            _logInitialVolume(
+              'EQ bypass: hardware Equalizer stays disabled (neutral curve)',
+              start: start,
+            );
+          }
+        } else {
+          _logInitialVolume(
+            '_equalizer.setEnabled(true) AFTER band gains (set-before-enable)',
+            start: start,
+          );
+          final eqEnableStart = DateTime.now();
           try {
-            await _loudnessEnhancer.setEnabled(true);
-            _logInit(
-              '_loudnessEnhancer.setEnabled(true) completed',
-              start: leEnableStart,
+            await _equalizer.setEnabled(true);
+            _logInitialVolume(
+              '_equalizer.setEnabled(true) completed',
+              start: eqEnableStart,
             );
           } catch (e, st) {
             _logInitError(
-              '_loudnessEnhancer.setEnabled(true) error',
+              '_equalizer.setEnabled(true) error',
               e,
               st,
-              start: leEnableStart,
+              start: eqEnableStart,
             );
           }
+        }
 
+        final compDb = dsp.loudnessCompensationDb;
+        _logInit('loudnessCompensationDb=$compDb', start: start);
+        if (compDb > 0.05) {
+          // Set target gain BEFORE enabling so the effect never enables at
+          // its previous/default gain.
           _logInit('_loudnessEnhancer.setTargetGain($compDb)', start: start);
           final leGainStart = DateTime.now();
           try {
@@ -491,24 +726,24 @@ class AudioPlayerService {
               start: leGainStart,
             );
           }
-        } else {
-          _logInit('_loudnessEnhancer.setEnabled(false)', start: start);
-          final leDisableStart = DateTime.now();
+
+          _logInit('_loudnessEnhancer.setEnabled(true)', start: start);
+          final leEnableStart = DateTime.now();
           try {
-            await _loudnessEnhancer.setEnabled(false);
+            await _loudnessEnhancer.setEnabled(true);
             _logInit(
-              '_loudnessEnhancer.setEnabled(false) completed',
-              start: leDisableStart,
+              '_loudnessEnhancer.setEnabled(true) completed',
+              start: leEnableStart,
             );
           } catch (e, st) {
             _logInitError(
-              '_loudnessEnhancer.setEnabled(false) error',
+              '_loudnessEnhancer.setEnabled(true) error',
               e,
               st,
-              start: leDisableStart,
+              start: leEnableStart,
             );
           }
-
+        } else {
           _logInit('_loudnessEnhancer.setTargetGain(0.0)', start: start);
           final leZeroStart = DateTime.now();
           try {
@@ -523,6 +758,23 @@ class AudioPlayerService {
               e,
               st,
               start: leZeroStart,
+            );
+          }
+
+          _logInit('_loudnessEnhancer.setEnabled(false)', start: start);
+          final leDisableStart = DateTime.now();
+          try {
+            await _loudnessEnhancer.setEnabled(false);
+            _logInit(
+              '_loudnessEnhancer.setEnabled(false) completed',
+              start: leDisableStart,
+            );
+          } catch (e, st) {
+            _logInitError(
+              '_loudnessEnhancer.setEnabled(false) error',
+              e,
+              st,
+              start: leDisableStart,
             );
           }
         }
@@ -582,6 +834,23 @@ class AudioPlayerService {
           );
         }
 
+        _logInit('_loudnessEnhancer.setTargetGain(0.0)', start: start);
+        final leZeroStart = DateTime.now();
+        try {
+          await _loudnessEnhancer.setTargetGain(0.0);
+          _logInit(
+            '_loudnessEnhancer.setTargetGain(0.0) completed',
+            start: leZeroStart,
+          );
+        } catch (e, st) {
+          _logInitError(
+            '_loudnessEnhancer.setTargetGain(0.0) error',
+            e,
+            st,
+            start: leZeroStart,
+          );
+        }
+
         _logInit('_loudnessEnhancer.setEnabled(false)', start: start);
         final leDisableStart = DateTime.now();
         try {
@@ -599,22 +868,12 @@ class AudioPlayerService {
           );
         }
 
-        _logInit('_loudnessEnhancer.setTargetGain(0.0)', start: start);
-        final leZeroStart = DateTime.now();
-        try {
-          await _loudnessEnhancer.setTargetGain(0.0);
-          _logInit(
-            '_loudnessEnhancer.setTargetGain(0.0) completed',
-            start: leZeroStart,
-          );
-        } catch (e, st) {
-          _logInitError(
-            '_loudnessEnhancer.setTargetGain(0.0) error',
-            e,
-            st,
-            start: leZeroStart,
-          );
-        }
+        _logInitialVolume(
+          'DSP disabled path complete: eqEnabledDart=${_equalizer.enabled} '
+          'leEnabledDart=${_loudnessEnhancer.enabled} '
+          'sessionId=${_player.androidAudioSessionId} playerVol=${_player.volume}',
+          start: start,
+        );
       }
     } on MissingPluginException catch (e, st) {
       _logInitError(
@@ -639,11 +898,32 @@ class AudioPlayerService {
     _logInit('applyDspSettings completed', start: start);
   }
 
+  /// Ensures the authoritative volume is applied to the native player before
+  /// any audio can become audible. Called before play() and skipToIndex().
+  Future<void> _ensureVolumeReady() async {
+    // If we already completed, just wait for the existing completer.
+    if (_volumeReadyCompleter == null) return;
+    if (_volumeReadyCompleter!.isCompleted) return;
+    
+    _logInitialVolume('_ensureVolumeReady START _userVolume=$_userVolume playerVol=${_player.volume}');
+    // Apply volume to the (now active) native platform
+    await _player.setVolume(_userVolume);
+    _logInitialVolume('_ensureVolumeReady AFTER setVolume _userVolume=$_userVolume playerVol=${_player.volume}');
+    
+    // Mark volume as ready
+    _volumeReadyCompleter!.complete();
+    _volumeReadyCompleter = null;
+  }
+
   Future<void> setVolume(double volume) async {
+    _logPlayback('[setVolume] START volume=$volume _userVolume=$_userVolume playerVol=${_player.volume}');
     _userVolume = volume.clamp(0.0, 1.0);
     try {
       await _player.setVolume(_userVolume);
-    } catch (_) {}
+      _logPlayback('[setVolume] AFTER setVolume _userVolume=$_userVolume playerVol=${_player.volume}');
+    } catch (e) {
+      _logPlayback('[setVolume] ERROR err=$e');
+    }
   }
 
   Future<void> setPlaylist(
@@ -653,6 +933,24 @@ class AudioPlayerService {
     bool autoPlay = true,
   }) async {
     if (_isDisposed || songs.isEmpty) return;
+
+    // Generate a unique playback request ID for diagnostic tracing
+    final requestId = DateTime.now().microsecondsSinceEpoch.toString().substring(8);
+
+    // Invalidate any in-flight playlist load and gate native index events
+    // until this playlist's load has completed and settled on its initialIndex.
+    final installToken = ++_playlistInstallToken;
+    _playlistInstalled = false;
+    _awaitingInitialIndex = false;
+    _expectedInitialIndex = null;
+
+    // Reset volume readiness for the new playlist - a new completer will be
+    // created and completed in _ensureVolumeReady after the native platform
+    // is active and volume is applied.
+    _volumeReadyCompleter = Completer<void>();
+
+    _logPlayback('[setPlaylist] START requestId=$requestId token=$installToken autoPlay=$autoPlay initialIndex=$initialIndex songCount=${songs.length} _userVolume=$_userVolume', start: DateTime.now());
+    _logPlaybackRace('[setPlaylist] START requestId=$requestId token=$installToken initialIndex=$initialIndex autoPlay=$autoPlay');
 
     final validSongs = <SongModel>[];
     final sources = <AudioSource>[];
@@ -676,6 +974,7 @@ class AudioPlayerService {
             ? 'This audio file cannot be played. It may have been moved or deleted.'
             : 'فایل صوتی قابل پخش نیست. ممکن است حذف یا جابه‌جا شده باشد.',
       );
+      _logPlayback('[setPlaylist] EMPTY SOURCES requestId=$requestId');
       return;
     }
 
@@ -687,14 +986,34 @@ class AudioPlayerService {
     );
     if (mappedIndex < 0) mappedIndex = 0;
 
+    _expectedInitialIndex = mappedIndex;
     _currentPlaylist = validSongs;
     _playlistStreamController.add(_currentPlaylist);
 
     try {
+      _logPlayback('[setPlaylist] activating audio session requestId=$requestId');
       await _audioSession?.setActive(true);
-    } catch (_) {}
+      _logPlayback('[setPlaylist] audio session active requestId=$requestId');
+      if (installToken != _playlistInstallToken) {
+        _logPlaybackRace('[setPlaylist] SUPERSEDED after audio session requestId=$requestId token=$installToken latest=$_playlistInstallToken');
+        return;
+      }
+    } catch (e) {
+      _logPlayback('[setPlaylist] audio session error requestId=$requestId err=$e');
+    }
+
+    // CRITICAL: Apply user volume BEFORE setAudioSource to prevent any
+    // audio output during source preparation at default volume (1.0).
+    _logPlayback('[setPlaylist] BEFORE setVolume (pre-source) requestId=$requestId playerVol=${_player.volume} _userVolume=$_userVolume');
+    await _player.setVolume(_userVolume);
+    _logPlayback('[setPlaylist] AFTER setVolume (pre-source) requestId=$requestId playerVol=${_player.volume}');
+    if (installToken != _playlistInstallToken) {
+      _logPlaybackRace('[setPlaylist] SUPERSEDED after setVolume requestId=$requestId token=$installToken latest=$_playlistInstallToken');
+      return;
+    }
 
     try {
+      _logPlayback('[setPlaylist] setting audio source requestId=$requestId mappedIndex=$mappedIndex');
       final playlist = ConcatenatingAudioSource(
         useLazyPreparation: true,
         children: sources,
@@ -704,28 +1023,87 @@ class AudioPlayerService {
         initialIndex: mappedIndex,
         initialPosition: initialPosition ?? Duration.zero,
       );
+      if (installToken != _playlistInstallToken) {
+        _logPlaybackRace('[setPlaylist] SUPERSEDED after setAudioSource requestId=$requestId token=$installToken latest=$_playlistInstallToken');
+        return;
+      }
+      _logPlayback('[setPlaylist] audio source set requestId=$requestId playerVol=${_player.volume} processingState=${_player.processingState} playerIndex=${_player.currentIndex}');
 
-      // DSP settings will be applied lazily when the player becomes ready
-      // (see _setupLazyDspInitialization). We don't await it here to avoid
-      // blocking on _equalizer.parameters before the audio session is active.
+      // The load is complete. Only now may native index events be trusted.
+      // If the player has not yet reported the requested initial index, keep
+      // filtering until it does so a late pre-seek index (0) cannot be applied
+      // against the new playlist.
+      _playlistInstalled = true;
+      final settledIndex = _player.currentIndex;
+      if (settledIndex == mappedIndex) {
+        _awaitingInitialIndex = false;
+        _expectedInitialIndex = null;
+        _logTrackSelection('[setPlaylist] INSTALLED token=$installToken mappedIndex=$mappedIndex currentIndex=$settledIndex (confirmed)');
+      } else {
+        _awaitingInitialIndex = true;
+        _logTrackSelection('[setPlaylist] INSTALLED token=$installToken mappedIndex=$mappedIndex currentIndex=$settledIndex (awaiting initial index confirmation)');
+      }
 
       await _audioHandler?.syncQueue(validSongs, mappedIndex);
+      if (installToken != _playlistInstallToken) {
+        _logPlaybackRace('[setPlaylist] SUPERSEDED after syncQueue requestId=$requestId token=$installToken latest=$_playlistInstallToken');
+        return;
+      }
 
       if (autoPlay) {
+        // If the native audio session already exists (effects live), finish
+        // DSP setup before the first audible sample. With band-gains written
+        // before enabling and neutral curves bypassing the Equalizer, even a
+        // late DSP init cannot produce a transient default-preset spike.
+        if (_player.androidAudioSessionId != null) {
+          _logPlaybackRace('[setPlaylist] awaiting DSP init before play requestId=$requestId sessionId=${_player.androidAudioSessionId}');
+          await _ensureDspInitialized();
+          if (installToken != _playlistInstallToken) {
+            _logPlaybackRace('[setPlaylist] SUPERSEDED after DSP init requestId=$requestId token=$installToken latest=$_playlistInstallToken');
+            return;
+          }
+        }
+
+        // Ensure volume is ready on the active native platform BEFORE play()
+        _logPlayback('[setPlaylist] BEFORE _ensureVolumeReady requestId=$requestId');
+        await _ensureVolumeReady();
+        _logPlayback('[setPlaylist] AFTER _ensureVolumeReady requestId=$requestId');
+        if (installToken != _playlistInstallToken) {
+          _logPlaybackRace('[setPlaylist] SUPERSEDED before play requestId=$requestId token=$installToken latest=$_playlistInstallToken');
+          return;
+        }
+
+        _logPlayback('[setPlaylist] calling play() requestId=$requestId');
+        _logPlaybackRace('[setPlaylist] BEFORE play() requestId=$requestId sessionId=${_player.androidAudioSessionId} dspInitDone=$_dspInitialized playerVol=${_player.volume}');
         await _player.play();
+        _logPlayback('[setPlaylist] play() returned requestId=$requestId playerVol=${_player.volume} playing=${_player.playing}');
       }
     } catch (error) {
+      _logPlayback('[setPlaylist] ERROR requestId=$requestId err=$error');
+      if (installToken == _playlistInstallToken) {
+        _playlistInstalled = false;
+        _awaitingInitialIndex = false;
+      }
       _emitFriendlyError(error);
     }
+    _logPlayback('[setPlaylist] END requestId=$requestId');
   }
 
   Future<void> play() async {
+    _logPlayback('[play] START playerVol=${_player.volume} playing=${_player.playing} processingState=${_player.processingState} _userVolume=$_userVolume');
     try {
       await _audioSession?.setActive(true);
     } catch (_) {}
+    // Ensure user volume is applied before playback starts to prevent
+    // temporary full-volume playback.
+    _logPlayback('[play] BEFORE _ensureVolumeReady playerVol=${_player.volume} _userVolume=$_userVolume');
+    await _ensureVolumeReady();
+    _logPlayback('[play] AFTER _ensureVolumeReady playerVol=${_player.volume}');
     try {
       await _player.play();
+      _logPlayback('[play] play() returned playerVol=${_player.volume} playing=${_player.playing}');
     } catch (error) {
+      _logPlayback('[play] ERROR err=$error');
       _emitFriendlyError(error);
     }
   }
@@ -787,7 +1165,13 @@ class AudioPlayerService {
     try {
       await _player.seek(Duration.zero, index: index);
       if (!_player.playing) {
+        // Ensure user volume is applied before playback starts to prevent
+        // temporary full-volume playback when skipping tracks.
+        _logPlayback('[skipToIndex] BEFORE _ensureVolumeReady playerVol=${_player.volume} _userVolume=$_userVolume');
+        await _ensureVolumeReady();
+        _logPlayback('[skipToIndex] AFTER _ensureVolumeReady playerVol=${_player.volume}');
         await _player.play();
+        _logPlayback('[skipToIndex] play() returned playerVol=${_player.volume} playing=${_player.playing}');
       }
     } catch (error) {
       _emitFriendlyError(error);
@@ -902,6 +1286,7 @@ class AudioPlayerService {
     await _interruptionSub?.cancel();
     await _playbackErrorSub?.cancel();
     await _playerStateSub?.cancel();
+    await _androidSessionSub?.cancel();
     await _audioHandler?.disposeHandler();
     await _player.dispose();
     await _sleepRemainingController.close();
@@ -929,15 +1314,25 @@ class SpotyFaAudioHandler extends BaseAudioHandler
     _eventSub = player.playbackEventStream.listen(_broadcastState);
     _indexSub = player.currentIndexStream.listen((index) {
       if (index == null) return;
+      _logPlayback('[AudioHandler.currentIndexStream] index=$index queueSize=${queue.value.length}');
+      if (!service.shouldPublishNativeIndex(index)) {
+        _logTrackSelection(
+          '[AudioHandler.currentIndexStream] GATED index=$index '
+          '(installed=${service.isPlaylistInstalled} queueSize=${queue.value.length})',
+        );
+        return;
+      }
       final playlist = service.currentPlaylist;
       if (index >= 0 && index < playlist.length) {
         final queuePos = queue.value.indexWhere(
           (item) => (item.extras?['playlistIndex'] as int?) == index,
         );
         if (queuePos >= 0) {
+          _logPlayback('[AudioHandler] queuePos=$queuePos found, updating mediaItem');
           mediaItem.add(queue.value[queuePos]);
           _ensureArtworkForIndex(queuePos);
         } else {
+          _logPlayback('[AudioHandler] queuePos not found, syncQueue');
           syncQueue(playlist, index);
         }
       }
@@ -959,6 +1354,7 @@ class SpotyFaAudioHandler extends BaseAudioHandler
   /// Synchronizes a bounded window around [currentIndex] to Android MediaSession
   /// to avoid Binder TransactionTooLargeException on huge offline libraries.
   Future<void> syncQueue(List<SongModel> songs, int currentIndex) async {
+    _logPlayback('[syncQueue] START songs=${songs.length} currentIndex=$currentIndex queueSize=${queue.value.length}');
     if (songs.isEmpty) {
       queue.add(const []);
       return;
@@ -978,6 +1374,8 @@ class SpotyFaAudioHandler extends BaseAudioHandler
     final items = <MediaItem>[];
     for (var i = start; i < end; i++) {
       final song = songs[i];
+      final cachedArtUri = _artworkUriCache[song.audioId];
+      _logPlayback('[syncQueue] song[$i] audioId=${song.audioId} cachedArtUri=$cachedArtUri');
       items.add(
         MediaItem(
           id: song.audioId.toString(),
@@ -987,7 +1385,7 @@ class SpotyFaAudioHandler extends BaseAudioHandler
           duration: song.duration > 0
               ? Duration(milliseconds: song.duration)
               : null,
-          artUri: _artworkUriCache[song.audioId],
+          artUri: cachedArtUri,
           extras: {
             'audioId': song.audioId,
             'uri': song.uri,
@@ -997,25 +1395,42 @@ class SpotyFaAudioHandler extends BaseAudioHandler
       );
     }
     queue.add(items);
+    _logPlayback('[syncQueue] queue.add(items) done items=${items.length}');
 
     final mappedCurrent = (currentIndex - start).clamp(0, items.length - 1);
     if (items.isNotEmpty) {
-      mediaItem.add(items[mappedCurrent]);
+      // CRITICAL FIX: Pre-resolve artwork for the currently playing song
+      // BEFORE publishing the MediaItem to MediaSession. This ensures Android
+      // notification/lock-screen gets valid artwork immediately, not null.
+      final currentSong = songs[currentIndex];
+      _logPlayback('[syncQueue] pre-resolving artwork for current song audioId=${currentSong.audioId}');
       await _ensureArtworkForIndex(mappedCurrent);
+      
+      // Re-read the item from queue (may have been updated with artwork)
+      final updatedItem = queue.value[mappedCurrent];
+      _logPlayback('[syncQueue] mediaItem.add current=$mappedCurrent artUri=${updatedItem.artUri}');
+      mediaItem.add(updatedItem);
     }
+    _logPlayback('[syncQueue] END');
   }
 
   Future<void> _ensureArtworkForIndex(int index) async {
+    _logPlayback('[_ensureArtworkForIndex] START index=$index queueSize=${queue.value.length}');
     if (index < 0 || index >= queue.value.length) return;
     final item = queue.value[index];
     final audioId = item.extras?['audioId'] as int?;
     final songUri = item.extras?['uri'] as String?;
     if (audioId == null) return;
 
+    _logPlayback('[_ensureArtworkForIndex] audioId=$audioId songUri=$songUri currentArtUri=${item.artUri} cachedArtUri=${_artworkUriCache[audioId]}');
+
     if (_artworkUriCache.containsKey(audioId)) {
       final cachedUri = _artworkUriCache[audioId];
-      if (cachedUri == null || File.fromUri(cachedUri).existsSync()) {
-        if (cachedUri != null && item.artUri != cachedUri) {
+      // For content:// URIs (FileProvider), we can't check file existence directly.
+      // Trust the cache if URI is not null, as ArtworkCache ensures file is written.
+      if (cachedUri != null) {
+        if (item.artUri != cachedUri) {
+          _logPlayback('[_ensureArtworkForIndex] updating mediaItem with cached artUri=$cachedUri');
           final updated = item.copyWith(artUri: cachedUri);
           final updatedQueue = List<MediaItem>.from(queue.value);
           updatedQueue[index] = updated;
@@ -1030,6 +1445,7 @@ class SpotyFaAudioHandler extends BaseAudioHandler
     }
 
     try {
+      _logPlayback('[_ensureArtworkForIndex] calling ArtworkCache.getArtworkFileUri');
       final uri = await ArtworkCache.getArtworkFileUri(
         audioId,
         uri: songUri,
@@ -1037,10 +1453,12 @@ class SpotyFaAudioHandler extends BaseAudioHandler
         artist: item.artist,
         quality: ArtworkQuality.highRes,
       );
+      _logPlayback('[_ensureArtworkForIndex] ArtworkCache returned uri=$uri');
       _artworkUriCache[audioId] = uri;
       if (uri == null) return;
 
       if (index < queue.value.length && queue.value[index].id == item.id) {
+        _logPlayback('[_ensureArtworkForIndex] updating mediaItem with new artUri=$uri');
         final updated = queue.value[index].copyWith(artUri: uri);
         final updatedQueue = List<MediaItem>.from(queue.value);
         updatedQueue[index] = updated;
@@ -1049,9 +1467,11 @@ class SpotyFaAudioHandler extends BaseAudioHandler
           mediaItem.add(updated);
         }
       }
-    } catch (_) {
+    } catch (e) {
+      _logPlayback('[_ensureArtworkForIndex] ERROR e=$e');
       _artworkUriCache[audioId] = null;
     }
+    _logPlayback('[_ensureArtworkForIndex] END');
   }
 
   void _broadcastState(PlaybackEvent event) {

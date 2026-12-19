@@ -1,7 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+
+/// Diagnostic helper for default artwork tracing
+void _logDefaultArtwork(String message) {
+  debugPrint('DEFAULT_ARTWORK_DEBUG: $message');
+}
 
 /// Indicates whether resolved artwork came from embedded/MediaStore metadata
 /// or from SpotyFa's built-in deterministic fallback covers.
@@ -119,6 +125,9 @@ class DefaultArtworkService {
 
   /// Materializes the built-in PNG cover into [cacheDir] for Android notification
   /// & MediaSession `artUri` display when embedded cover art is missing.
+  /// Returns a file:// URI so audio_service forwards the path via `artCacheFile`
+  /// and Android AudioService decodes it directly from app-private storage.
+  /// The [cacheDir] is already the artwork_cache directory from ArtworkCache.
   static Future<Uri?> getFallbackFileUri({
     required int songId,
     required Directory cacheDir,
@@ -126,25 +135,42 @@ class DefaultArtworkService {
     String? title,
     String? artist,
   }) async {
+    _logDefaultArtwork('[getFallbackFileUri] START songId=$songId cacheDir=${cacheDir.path} uri=$uri');
     final index = selectIndex(
       songId: songId,
       uri: uri,
       title: title,
       artist: artist,
     );
+    _logDefaultArtwork('[getFallbackFileUri] selected index=$index');
+    // cacheDir is already the artwork_cache directory (from ArtworkCache._getDiskCacheDir).
+    // Save directly in it so FileProvider can serve it at artwork_cache/...
     final outFile = File(
       p.join(cacheDir.path, 'default_cover_${index + 1}.png'),
     );
+    _logDefaultArtwork('[getFallbackFileUri] outFile=${outFile.path} exists=${outFile.existsSync()} size=${outFile.existsSync() ? outFile.lengthSync() : "N/A"}');
     if (outFile.existsSync() && outFile.lengthSync() > 0) {
-      return Uri.file(outFile.path);
+      // Return file:// URI so audio_service passes the absolute path to
+      // Android AudioService for direct decoding.
+      final fileUri = Uri.file(outFile.path);
+      _logDefaultArtwork('[getFallbackFileUri] returning existing fileUri=$fileUri');
+      return fileUri;
     }
 
     final bytes = await loadFallbackBytes(index);
-    if (bytes == null || bytes.isEmpty) return null;
+    _logDefaultArtwork('[getFallbackFileUri] loadFallbackBytes index=$index bytes=${bytes?.length ?? "null"}');
+    if (bytes == null || bytes.isEmpty) {
+      _logDefaultArtwork('[getFallbackFileUri] returning null - no bytes');
+      return null;
+    }
     try {
       await outFile.writeAsBytes(bytes, flush: true);
-      return Uri.file(outFile.path);
-    } catch (_) {
+      _logDefaultArtwork('[getFallbackFileUri] wrote file size=${outFile.lengthSync()}');
+      final fileUri = Uri.file(outFile.path);
+      _logDefaultArtwork('[getFallbackFileUri] returning new fileUri=$fileUri');
+      return fileUri;
+    } catch (e) {
+      _logDefaultArtwork('[getFallbackFileUri] ERROR e=$e');
       return null;
     }
   }

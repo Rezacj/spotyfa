@@ -13,6 +13,7 @@ import 'package:spotyfa/presentation/providers/player_providers.dart';
 import 'package:spotyfa/presentation/screens/albums/add_songs_screen.dart';
 import 'package:spotyfa/presentation/widgets/audio_equalizer_bars.dart';
 import 'package:spotyfa/presentation/widgets/glass_surface.dart';
+import 'package:spotyfa/presentation/widgets/song_context_modal.dart';
 
 class AlbumDetailScreen extends ConsumerWidget {
   final int? albumId;
@@ -416,6 +417,9 @@ class AlbumDetailScreen extends ConsumerWidget {
                           ref
                               .read(playerNotifierProvider.notifier)
                               .playSong(song, playlist: albumSongs);
+                        },
+                        onLongPress: () {
+                          SongContextModal.show(context, song);
                         },
                       ),
                     );

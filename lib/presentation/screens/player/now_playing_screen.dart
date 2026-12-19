@@ -109,7 +109,7 @@ class NowPlayingScreen extends ConsumerWidget {
       context: context,
       isScrollControlled: true,
       builder: (ctx) =>
-          _LyricsSheetContent(song: song, lyrics: lyrics, isEn: isEn),
+          LyricsSheetContent(song: song, lyrics: lyrics, isEn: isEn),
     );
   }
 
@@ -704,12 +704,12 @@ class _NowPlayingSeekSection extends ConsumerWidget {
   }
 }
 
-class _LyricsSheetContent extends ConsumerWidget {
+class LyricsSheetContent extends ConsumerWidget {
   final SongModel song;
   final SongLyrics lyrics;
   final bool isEn;
 
-  const _LyricsSheetContent({
+  const LyricsSheetContent({
     required this.song,
     required this.lyrics,
     required this.isEn,

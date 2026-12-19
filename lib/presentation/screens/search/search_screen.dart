@@ -10,6 +10,7 @@ import 'package:spotyfa/presentation/providers/music_providers.dart';
 import 'package:spotyfa/presentation/providers/player_providers.dart';
 import 'package:spotyfa/presentation/widgets/audio_equalizer_bars.dart';
 import 'package:spotyfa/presentation/widgets/glass_surface.dart';
+import 'package:spotyfa/presentation/widgets/song_context_modal.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -99,6 +100,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ref
               .read(playerNotifierProvider.notifier)
               .playSong(song, playlist: filteredSongs);
+        },
+        onLongPress: () {
+          SongContextModal.show(context, song);
         },
       );
 
