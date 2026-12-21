@@ -24,6 +24,7 @@ class AppConstants {
   static const String prefLastPlayedSongId = 'last_played_song_id';
   static const String prefLastPlayedPositionMs = 'last_played_position_ms';
   static const String prefLastScanTimestamp = 'last_scan_timestamp';
+  static const String prefMusicFolderPath = 'music_folder_path';
   static const String prefShuffleEnabled = 'shuffle_enabled';
   static const String prefLoopMode = 'loop_mode';
   static const String prefPlaybackVolume = 'playback_volume';

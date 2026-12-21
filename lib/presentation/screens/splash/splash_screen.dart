@@ -1,10 +1,14 @@
 import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:spotyfa/core/platform/platform_capabilities.dart';
 import 'package:spotyfa/core/theme/app_colors.dart';
 import 'package:spotyfa/core/theme/app_text_styles.dart';
 import 'package:spotyfa/presentation/providers/music_providers.dart';
+import 'package:spotyfa/presentation/screens/desktop/windows_desktop_shell.dart';
+import 'package:spotyfa/presentation/screens/desktop/windows_onboarding_screen.dart';
 import 'package:spotyfa/presentation/screens/onboarding/onboarding_screen.dart';
 import 'package:spotyfa/presentation/screens/permission/permission_screen.dart';
 import 'package:spotyfa/presentation/widgets/main_shell.dart';
@@ -22,14 +26,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   late final Animation<double> _fadeAnimation;
   late final Animation<double> _scaleAnimation;
   Timer? _navigationTimer;
-
-  static const String _logoSvg = '''
-<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M5 9.5C9.5 8 14.5 8.3 18.5 10.5" stroke="black" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M6.5 13C10.2 11.8 14.2 12 17.3 13.8" stroke="black" stroke-width="1.9" stroke-linecap="round"/>
-  <path d="M8 16.2C10.8 15.3 13.8 15.5 16 16.8" stroke="black" stroke-width="1.7" stroke-linecap="round"/>
-</svg>
-''';
 
   @override
   void initState() {
@@ -59,7 +55,20 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     final settings = ref.read(settingsProvider);
 
     final Widget nextScreen;
-    if (!settings.onboardingCompleted) {
+    if (isWindowsDesktop) {
+      final folderPath = settings.musicFolderPath?.trim();
+      final folderValid =
+          folderPath != null &&
+          folderPath.isNotEmpty &&
+          Directory(folderPath).existsSync();
+      if (!settings.onboardingCompleted) {
+        nextScreen = const WindowsOnboardingScreen();
+      } else if (!folderValid) {
+        nextScreen = const WindowsOnboardingScreen(folderOnly: true);
+      } else {
+        nextScreen = const WindowsDesktopShell();
+      }
+    } else if (!settings.onboardingCompleted) {
       nextScreen = const OnboardingScreen();
     } else if (!settings.permissionGranted) {
       nextScreen = const PermissionScreen();
@@ -102,9 +111,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                 Container(
                   width: 96,
                   height: 96,
-                  padding: const EdgeInsets.all(20),
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
-                    color: AppColors.primary,
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
@@ -114,7 +122,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                       ),
                     ],
                   ),
-                  child: SvgPicture.string(_logoSvg),
+                  child: Image.asset(
+                    'assets/app_icon.png',
+                    fit: BoxFit.contain,
+                  ),
                 ),
                 const SizedBox(height: 24),
                 const Text('SpotyFa', style: AppTextStyles.displayLarge),

@@ -9,6 +9,8 @@ class AppColors {
   static const Color surface = Color(0xFF181818);
   static const Color surfaceElevated = Color(0xFF242424);
   static const Color surfaceLight = Color(0xFF2A2A2A);
+  static const Color graphiteSurface = Color(0xFF1C2220);
+  static const Color graphiteSurfaceDeep = Color(0xFF111614);
 
   static const Color textPrimary = Color(0xFFFFFFFF);
   static const Color textSecondary = Color(0xFFB3B3B3);

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:spotyfa/core/theme/app_colors.dart';
 import 'package:spotyfa/core/theme/app_text_styles.dart';
 import 'package:spotyfa/core/utils/responsive.dart';
@@ -27,14 +26,6 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> {
   int _currentTabIndex = 0;
-
-  static const String _logoSvg = '''
-<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M5 9.5C9.5 8 14.5 8.3 18.5 10.5" stroke="black" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M6.5 13C10.2 11.8 14.2 12 17.3 13.8" stroke="black" stroke-width="1.9" stroke-linecap="round"/>
-  <path d="M8 16.2C10.8 15.3 13.8 15.5 16 16.8" stroke="black" stroke-width="1.7" stroke-linecap="round"/>
-</svg>
-''';
 
   @override
   void initState() {
@@ -140,7 +131,6 @@ class _MainShellState extends ConsumerState<MainShell> {
             _DesktopSidebar(
               currentIndex: _currentTabIndex,
               isEn: isEn,
-              logoSvg: _logoSvg,
               onSelectTab: (index) => setState(() => _currentTabIndex = index),
             ),
             Expanded(
@@ -148,7 +138,11 @@ class _MainShellState extends ConsumerState<MainShell> {
                 children: [
                   SizedBox(
                     height: 60 + padding.top,
-                    child: const AppHeader(showBrand: false),
+                    child: AppHeader(
+                      showBrand: false,
+                      showUserName: _currentTabIndex != 0,
+                      showEqualizer: _currentTabIndex != 0,
+                    ),
                   ),
                   Expanded(
                     child: Stack(
@@ -176,7 +170,10 @@ class _MainShellState extends ConsumerState<MainShell> {
         backgroundColor: AppColors.background,
         appBar: PreferredSize(
           preferredSize: Size.fromHeight(60 + padding.top),
-          child: const AppHeader(),
+          child: AppHeader(
+            showUserName: _currentTabIndex != 0,
+            showEqualizer: _currentTabIndex != 0,
+          ),
         ),
         body: Row(
           children: [
@@ -245,7 +242,10 @@ class _MainShellState extends ConsumerState<MainShell> {
       extendBody: true,
       appBar: PreferredSize(
         preferredSize: Size.fromHeight(60 + padding.top),
-        child: const AppHeader(),
+        child: AppHeader(
+          showUserName: _currentTabIndex != 0,
+          showEqualizer: _currentTabIndex != 0,
+        ),
       ),
       body: Stack(
         children: [
@@ -253,7 +253,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 66 + padding.bottom,
+            bottom: 76 + padding.bottom,
             child: const MiniPlayer(),
           ),
         ],
@@ -269,13 +269,11 @@ class _MainShellState extends ConsumerState<MainShell> {
 class _DesktopSidebar extends StatelessWidget {
   final int currentIndex;
   final bool isEn;
-  final String logoSvg;
   final ValueChanged<int> onSelectTab;
 
   const _DesktopSidebar({
     required this.currentIndex,
     required this.isEn,
-    required this.logoSvg,
     required this.onSelectTab,
   });
 
@@ -318,15 +316,13 @@ class _DesktopSidebar extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    padding: const EdgeInsets.all(6),
-                    decoration: const BoxDecoration(
-                      color: AppColors.primary,
-                      shape: BoxShape.circle,
+                  ClipOval(
+                    child: Image.asset(
+                      'assets/app_icon.png',
+                      width: 36,
+                      height: 36,
+                      fit: BoxFit.contain,
                     ),
-                    child: SvgPicture.string(logoSvg),
                   ),
                   const SizedBox(width: 10),
                   const Expanded(

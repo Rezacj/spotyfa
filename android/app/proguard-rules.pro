@@ -16,5 +16,5 @@
 -keep class androidx.media.** { *; }
 -keep class androidx.media3.** { *; }
 
-# Prevent shrinking of mipmap resources used for notification icons
-# (handled by aapt2 automatically, but keeping for safety)
+# Notification icon resources are retained for release resource shrinking via
+# res/raw/keep.xml (audio_service loads the icon dynamically with getIdentifier).

@@ -50,6 +50,7 @@ class TransferUiState {
 final localTransferServiceProvider = Provider<LocalTransferService>((ref) {
   final repo = ref.watch(musicRepositoryProvider);
   final service = LocalTransferService(repository: repo);
+  service.localFileResolver = repo.resolveSongFileForTransfer;
   ref.onDispose(() {
     unawaited(service.dispose());
   });
@@ -70,13 +71,11 @@ class LocalTransferNotifier extends StateNotifier<TransferUiState> {
   LocalTransferNotifier(this._service, this._ref)
     : super(const TransferUiState()) {
     final userName = _ref.read(settingsProvider).userName;
-    if (userName.isNotEmpty) {
-      _service.updateDeviceName(userName);
-    } else {
-      _service.updateDeviceName(
-        'SpotyFa ${LocalTransferService.currentPlatformLabel}',
-      );
-    }
+    _service.updateDeviceName(
+      userName.isNotEmpty
+          ? userName
+          : 'SpotyFa ${LocalTransferService.currentPlatformLabel}',
+    );
 
     _subs.add(
       _service.peersStream.listen((peers) {
@@ -104,50 +103,95 @@ class LocalTransferNotifier extends StateNotifier<TransferUiState> {
         if (!mounted) return;
         _ref.invalidate(songsListProvider);
         _ref.invalidate(artistsListProvider);
+        _ref.invalidate(albumsListProvider);
       }),
     );
   }
 
-  Future<void> toggleHosting(bool enable) async {
+  String get _displayName {
     final userName = _ref.read(settingsProvider).userName;
-    final displayName = userName.isNotEmpty
+    return userName.isNotEmpty
         ? userName
         : 'SpotyFa ${LocalTransferService.currentPlatformLabel}';
+  }
+
+  String _localNetworkErrorMessage() {
+    final isEn = _ref.read(settingsProvider).localeCode == 'en';
+    return isEn
+        ? 'Could not start local network discovery or receiving. Make sure both devices are on the same private Wi-Fi and allow SpotyFa through Windows Firewall if prompted.'
+        : 'شروع جستجو یا دریافت محلی ممکن نشد. مطمئن شوید هر دو دستگاه روی یک وای‌فای خصوصی هستند و در صورت درخواست ویندوز، SpotyFa را در فایروال مجاز کنید.';
+  }
+
+  Future<void> toggleHosting(bool enable) async {
     if (enable) {
-      final port = await _service.startHosting(deviceName: displayName);
-      if (!mounted) return;
-      state = state.copyWith(isHosting: true, listeningPort: port);
+      try {
+        final port = await _service.startHosting(deviceName: _displayName);
+        if (!mounted) return;
+        state = state.copyWith(isHosting: true, listeningPort: port);
+      } catch (_) {
+        if (!mounted) return;
+        state = state.copyWith(
+          isHosting: false,
+          progress: TransferProgressSnapshot(
+            phase: TransferPhase.failed,
+            direction: TransferDirection.receiving,
+            errorMessage: _localNetworkErrorMessage(),
+          ),
+        );
+      }
     } else {
-      await _service.stopHosting();
-      if (!mounted) return;
-      state = state.copyWith(
-        isHosting: false,
-        clearPendingOffer: true,
-        clearListeningPort: _service.listeningPort == null,
-      );
+      try {
+        await _service.stopHosting();
+        if (!mounted) return;
+        state = state.copyWith(
+          isHosting: false,
+          clearPendingOffer: true,
+          clearListeningPort: _service.listeningPort == null,
+        );
+      } catch (_) {
+        if (!mounted) return;
+        state = state.copyWith(
+          isHosting: false,
+          clearPendingOffer: true,
+          clearListeningPort: true,
+        );
+      }
     }
   }
 
   Future<void> findDevices() async {
-    final userName = _ref.read(settingsProvider).userName;
-    final displayName = userName.isNotEmpty
-        ? userName
-        : 'SpotyFa ${LocalTransferService.currentPlatformLabel}';
-    await _service.startDiscovery(deviceName: displayName);
-    if (!mounted) return;
-    state = state.copyWith(
-      isDiscovering: true,
-      isHosting: _service.isHosting,
-      listeningPort: _service.listeningPort,
-    );
+    try {
+      await _service.startDiscovery(deviceName: _displayName);
+      if (!mounted) return;
+      state = state.copyWith(
+        isDiscovering: true,
+        isHosting: _service.isHosting,
+        listeningPort: _service.listeningPort,
+      );
+    } catch (_) {
+      if (!mounted) return;
+      state = state.copyWith(
+        isDiscovering: false,
+        isHosting: _service.isHosting,
+        progress: TransferProgressSnapshot(
+          phase: TransferPhase.failed,
+          direction: TransferDirection.idle,
+          errorMessage: _localNetworkErrorMessage(),
+        ),
+      );
+    }
   }
 
   Future<void> refreshDevices() async {
-    await _service.refreshDiscovery();
+    try {
+      await _service.refreshDiscovery();
+    } catch (_) {}
   }
 
   Future<void> stopDiscovery() async {
-    await _service.stopDiscovery();
+    try {
+      await _service.stopDiscovery();
+    } catch (_) {}
     if (!mounted) return;
     state = state.copyWith(isDiscovering: false, devices: const []);
   }
@@ -167,15 +211,25 @@ class LocalTransferNotifier extends StateNotifier<TransferUiState> {
     required DiscoveredPeerDevice target,
     required List<SongModel> songs,
   }) async {
-    final userName = _ref.read(settingsProvider).userName;
-    final displayName = userName.isNotEmpty
-        ? userName
-        : 'SpotyFa ${LocalTransferService.currentPlatformLabel}';
-    return await _service.sendSongs(
-      target: target,
-      songs: songs,
-      senderDisplayName: displayName,
-    );
+    try {
+      return await _service.sendSongs(
+        target: target,
+        songs: songs,
+        senderDisplayName: _displayName,
+      );
+    } catch (error) {
+      if (mounted) {
+        state = state.copyWith(
+          progress: TransferProgressSnapshot(
+            phase: TransferPhase.failed,
+            direction: TransferDirection.sending,
+            peerName: target.deviceName,
+            errorMessage: error.toString(),
+          ),
+        );
+      }
+      return false;
+    }
   }
 
   void cancelActiveTransfer() {

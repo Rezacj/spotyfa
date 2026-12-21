@@ -285,6 +285,16 @@ class PlayerNotifier extends StateNotifier<CurrentPlayerState> {
     );
   }
 
+  Future<void> addToQueue(SongModel song) async {
+    if (!_repo.isSongPlayable(song)) {
+      state = state.copyWith(
+        errorMessage: 'فایل "${song.title}" یافت نشد یا حذف شده است.',
+      );
+      return;
+    }
+    await _playerService.addToQueue(song);
+  }
+
   Future<void> playPause() async {
     if (state.isPlaying) {
       await _playerService.pause();
@@ -308,6 +318,10 @@ class PlayerNotifier extends StateNotifier<CurrentPlayerState> {
     await _playerService.seekToNext();
   }
 
+  Future<void> skipToIndex(int index) async {
+    await _playerService.skipToIndex(index);
+  }
+
   Future<void> previous() async {
     await _playerService.seekToPrevious();
   }
@@ -329,6 +343,89 @@ class PlayerNotifier extends StateNotifier<CurrentPlayerState> {
     await _ref
         .read(settingsProvider.notifier)
         .setLoopModeIndex(_playerService.player.loopMode.index);
+  }
+
+  /// Keeps the playback queue and current-player state consistent after a
+  /// song's physical file and library record have been deleted.
+  Future<void> removeDeletedSongFromQueue(int audioId) async {
+    final playlist = state.playlist;
+    final removedIndex = playlist.indexWhere((s) => s.audioId == audioId);
+    final wasCurrent = state.currentSong?.audioId == audioId;
+    if (removedIndex < 0) {
+      if (wasCurrent) {
+        await _playerService.removeTrackFromQueue(
+          audioId,
+          isCurrent: true,
+          wasPlaying: false,
+        );
+        await _prefs.setLastPlayedPositionMs(0);
+        await _prefs.setLastPlayedSongId(null);
+        if (!mounted) return;
+        state = state.copyWith(
+          currentIndex: 0,
+          isPlaying: false,
+          position: Duration.zero,
+          duration: Duration.zero,
+          clearCurrentSong: true,
+        );
+      }
+      return;
+    }
+
+    final remaining = List<SongModel>.from(playlist)..removeAt(removedIndex);
+    if (!wasCurrent) {
+      final newIndex = state.currentIndex > removedIndex
+          ? state.currentIndex - 1
+          : state.currentIndex;
+      final clampedIndex = newIndex
+          .clamp(0, remaining.isEmpty ? 0 : remaining.length - 1)
+          .toInt();
+      state = state.copyWith(
+        playlist: remaining,
+        currentIndex: clampedIndex,
+      );
+      await _playerService.removeTrackFromQueue(
+        audioId,
+        isCurrent: false,
+        wasPlaying: state.isPlaying,
+      );
+    } else if (remaining.isEmpty) {
+      await _playerService.removeTrackFromQueue(
+        audioId,
+        isCurrent: true,
+        wasPlaying: false,
+      );
+      await _prefs.setLastPlayedPositionMs(0);
+      await _prefs.setLastPlayedSongId(null);
+      if (!mounted) return;
+      state = state.copyWith(
+        playlist: const [],
+        currentIndex: 0,
+        isPlaying: false,
+        position: Duration.zero,
+        duration: Duration.zero,
+        clearCurrentSong: true,
+      );
+    } else {
+      final wasPlaying = state.isPlaying;
+      final nextIndex = removedIndex.clamp(0, remaining.length - 1).toInt();
+      final nextSong = remaining[nextIndex];
+      await _prefs.setLastPlayedPositionMs(0);
+      await _prefs.setLastPlayedSongId(nextSong.audioId);
+      if (!mounted) return;
+      state = state.copyWith(
+        playlist: remaining,
+        currentIndex: nextIndex,
+        currentSong: nextSong,
+        position: Duration.zero,
+        duration: Duration(milliseconds: nextSong.duration),
+      );
+      await _playerService.removeTrackFromQueue(
+        audioId,
+        isCurrent: true,
+        wasPlaying: wasPlaying,
+      );
+    }
   }
 
   Future<void> toggleFavoriteForSong(int audioId) async {

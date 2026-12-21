@@ -99,6 +99,17 @@ class SettingsNotifier extends StateNotifier<SettingsModel> {
     state = state.copyWith(localeCode: code);
   }
 
+  Future<void> setMusicFolderPath(String? path) async {
+    final normalized = path?.trim();
+    final value = (normalized == null || normalized.isEmpty)
+        ? null
+        : normalized;
+    await _prefs.setMusicFolderPath(value);
+    state = value == null
+        ? state.copyWith(clearMusicFolderPath: true)
+        : state.copyWith(musicFolderPath: value);
+  }
+
   void setSleepTimer(int? minutes) {
     if (minutes == null) {
       state = state.copyWith(clearSleepTimer: true);

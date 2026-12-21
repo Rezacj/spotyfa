@@ -1,6 +1,10 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+#include <shellapi.h>
+
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -25,7 +29,13 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  shell_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.spotyfa.app/windows_shell",
+          &flutter::StandardMethodCodec::GetInstance());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  DragAcceptFiles(GetHandle(), TRUE);
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -40,11 +50,36 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  shell_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
 
   Win32Window::OnDestroy();
+}
+
+void FlutterWindow::OnFilesDropped(
+    const std::vector<std::wstring>& paths) {
+  if (!shell_channel_ || paths.empty()) {
+    return;
+  }
+  flutter::EncodableList dropped;
+  for (const auto& path : paths) {
+    int size = WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, nullptr, 0,
+                                   nullptr, nullptr);
+    if (size <= 1) {
+      continue;
+    }
+    std::string utf8(static_cast<size_t>(size - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, utf8.data(), size,
+                        nullptr, nullptr);
+    dropped.emplace_back(flutter::EncodableValue(utf8));
+  }
+  if (!dropped.empty()) {
+    shell_channel_->InvokeMethod(
+        "filesDropped",
+        std::make_unique<flutter::EncodableValue>(flutter::EncodableValue(dropped)));
+  }
 }
 
 LRESULT

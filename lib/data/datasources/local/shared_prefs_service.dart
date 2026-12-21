@@ -54,8 +54,9 @@ class SharedPrefsService {
       permissionGranted:
           _store.getBool(AppConstants.prefPermissionGranted) ?? false,
       userName: _store.getString(AppConstants.prefUserName) ?? '',
-      glassEffectEnabled: _store.getBool(AppConstants.prefGlassEffect) ?? true,
+      glassEffectEnabled: _store.getBool(AppConstants.prefGlassEffect) ?? false,
       localeCode: _store.getString(AppConstants.prefLocaleCode) ?? 'fa',
+      musicFolderPath: _store.getString(AppConstants.prefMusicFolderPath),
       eqEnabled: _store.getBool(AppConstants.prefEqEnabled) ?? true,
       eqPreset: _store.getString(AppConstants.prefEqPreset) ?? 'flat',
       eqBands: bands,
@@ -99,6 +100,14 @@ class SharedPrefsService {
 
   Future<void> setLocaleCode(String code) async {
     await _store.setString(AppConstants.prefLocaleCode, code);
+  }
+
+  Future<void> setMusicFolderPath(String? path) async {
+    if (path == null || path.trim().isEmpty) {
+      await _store.remove(AppConstants.prefMusicFolderPath);
+    } else {
+      await _store.setString(AppConstants.prefMusicFolderPath, path.trim());
+    }
   }
 
   Future<void> setShuffleEnabled(bool value) async {

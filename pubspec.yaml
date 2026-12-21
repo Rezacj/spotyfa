@@ -1,7 +1,7 @@
 name: spotyfa
 description: "SpotyFa - Offline Music Player"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ">=3.11.0 <4.0.0"
@@ -35,6 +35,7 @@ dependencies:
   permission_handler: ^13.0.2
 
   # UI & UTILITIES
+  ffi: ^2.2.0
   gap: ^3.0.1
   cupertino_icons: ^1.0.8
   cached_network_image: ^3.3.1
@@ -52,11 +53,23 @@ dev_dependencies:
 
   # LINTING
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  image_path: "assets/app_icon.png"
+
+  adaptive_icon_background: "#1ED760"
+  adaptive_icon_foreground: "assets/app_icon_foreground.png"
+  adaptive_icon_foreground_inset: 0
+
+  min_sdk_android: 21
 
 flutter:
   uses-material-design: true
 
   assets:
+    - assets/app_icon.png
     - assets/images/
     - assets/icons/
     - assets/covers/

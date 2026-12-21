@@ -42,73 +42,7 @@ class HomeScreen extends ConsumerWidget {
     Widget buildSongTile(SongModel song, List<SongModel> allSongs) {
       final isCurrent = currentAudioId == song.audioId;
 
-      final tile = ListTile(
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: compact ? 8 : 10,
-          vertical: 2,
-        ),
-        leading: ArtworkCache.buildArtwork(
-          song.audioId,
-          uri: song.uri,
-          title: song.title,
-          artist: song.artist,
-          quality: ArtworkQuality.thumbnail,
-          size: compact ? 44 : 48,
-          borderRadius: 10,
-        ),
-        title: Text(
-          song.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: compact ? 13 : 14,
-            fontWeight: FontWeight.w600,
-            color: isCurrent ? AppColors.primary : Colors.white,
-          ),
-        ),
-        subtitle: Text(
-          '${song.artist} • ${song.album}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isCurrent) ...[
-              AudioEqualizerBars(isPlaying: isPlaying),
-              const SizedBox(width: 6),
-            ],
-            if (!compact)
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: Text(
-                  TimeFormatter.formatMilliseconds(song.duration),
-                  style: AppTextStyles.caption,
-                ),
-              ),
-            IconButton(
-              constraints: compact
-                  ? const BoxConstraints.tightFor(width: 34, height: 34)
-                  : null,
-              padding: compact ? EdgeInsets.zero : const EdgeInsets.all(6),
-              icon: Icon(
-                song.isFavorite
-                    ? Icons.favorite_rounded
-                    : Icons.favorite_border_rounded,
-                size: compact ? 18 : 20,
-                color: song.isFavorite
-                    ? AppColors.primary
-                    : AppColors.textMuted,
-              ),
-              onPressed: () {
-                ref
-                    .read(playerNotifierProvider.notifier)
-                    .toggleFavoriteForSong(song.audioId);
-              },
-            ),
-          ],
-        ),
+      final tile = InkWell(
         onTap: () {
           ref
               .read(playerNotifierProvider.notifier)
@@ -117,6 +51,75 @@ class HomeScreen extends ConsumerWidget {
         onLongPress: () {
           SongContextModal.show(context, song);
         },
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 8 : 10,
+            vertical: 2,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              ArtworkCache.buildArtwork(
+                song.audioId,
+                uri: song.uri,
+                title: song.title,
+                artist: song.artist,
+                quality: ArtworkQuality.thumbnail,
+                size: compact ? 44 : 48,
+                borderRadius: 10,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 13 : 14,
+                        fontWeight: FontWeight.w600,
+                        color: isCurrent ? AppColors.primary : Colors.white,
+                      ),
+                    ),
+                    Text(
+                      '${song.artist} • ${song.album}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 16),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isCurrent) ...[
+                      AudioEqualizerBars(isPlaying: isPlaying),
+                      const SizedBox(width: 6),
+                    ],
+                    if (!compact)
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          TimeFormatter.formatMilliseconds(song.duration),
+                          style: AppTextStyles.caption,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       );
 
       if (isCurrent) {

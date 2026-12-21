@@ -12,6 +12,7 @@ import 'package:spotyfa/presentation/screens/equalizer/equalizer_screen.dart';
 import 'package:spotyfa/presentation/screens/permission/permission_screen.dart';
 import 'package:spotyfa/presentation/screens/settings/local_transfer_screen.dart';
 import 'package:spotyfa/presentation/widgets/glass_surface.dart';
+import 'package:spotyfa/presentation/widgets/sleep_timer_custom_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -121,6 +122,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _openCustomSleepTimer({
+    required bool isEn,
+    int? activeMinutes,
+  }) async {
+    final isCustomActive =
+        activeMinutes != null &&
+        !kSleepTimerPresetMinutes.contains(activeMinutes);
+    final minutes = await showCustomSleepTimerDialog(
+      context,
+      isEn: isEn,
+      initialMinutes: isCustomActive ? activeMinutes : null,
+    );
+    if (!mounted || minutes == null) return;
+    ref.read(playerNotifierProvider.notifier).setSleepTimer(minutes);
+  }
+
   Future<void> _editUserName() async {
     final settings = ref.read(settingsProvider);
     final isEn = settings.localeCode == 'en';
@@ -170,6 +187,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final songsCount = ref.watch(songsListProvider).valueOrNull?.length ?? 0;
     final albumsCount = ref.watch(albumsListProvider).valueOrNull?.length ?? 0;
     final isEn = settings.localeCode == 'en';
+    final isCustomTimerActive =
+        settings.sleepTimerMinutes != null &&
+        !kSleepTimerPresetMinutes.contains(settings.sleepTimerMinutes);
     final responsive = ResponsiveLayout.of(context);
     final compact = responsive.isSmallPhone;
 
@@ -276,36 +296,67 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
-                          children: [null, 15, 30, 45, 60].map((mins) {
-                            final selected = settings.sleepTimerMinutes == mins;
-                            return Padding(
+                          children: [
+                            ...([null, 15, 30, 45, 60].map((mins) {
+                              final selected =
+                                  settings.sleepTimerMinutes == mins;
+                              return Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  end: 8,
+                                ),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    mins == null
+                                        ? (isEn ? 'Off' : 'خاموش')
+                                        : (isEn ? '$mins min' : '$mins دقیقه'),
+                                  ),
+                                  selected: selected,
+                                  selectedColor: AppColors.primary,
+                                  backgroundColor: AppColors.surfaceElevated,
+                                  side: const BorderSide(
+                                    color: AppColors.border,
+                                  ),
+                                  labelStyle: TextStyle(
+                                    color: selected
+                                        ? Colors.black
+                                        : AppColors.textSecondary,
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    fontSize: 12,
+                                  ),
+                                  onSelected: (_) {
+                                    ref
+                                        .read(playerNotifierProvider.notifier)
+                                        .setSleepTimer(mins);
+                                  },
+                                ),
+                              );
+                            }).toList()),
+                            Padding(
                               padding: const EdgeInsetsDirectional.only(end: 8),
                               child: ChoiceChip(
-                                label: Text(
-                                  mins == null
-                                      ? (isEn ? 'Off' : 'خاموش')
-                                      : (isEn ? '$mins min' : '$mins دقیقه'),
-                                ),
-                                selected: selected,
+                                label: Text(isEn ? 'Custom' : 'زمان دلخواه'),
+                                selected: isCustomTimerActive,
                                 selectedColor: AppColors.primary,
                                 backgroundColor: AppColors.surfaceElevated,
+                                side: const BorderSide(color: AppColors.border),
                                 labelStyle: TextStyle(
-                                  color: selected
+                                  color: isCustomTimerActive
                                       ? Colors.black
                                       : AppColors.textSecondary,
-                                  fontWeight: selected
+                                  fontWeight: isCustomTimerActive
                                       ? FontWeight.w700
                                       : FontWeight.w500,
                                   fontSize: 12,
                                 ),
-                                onSelected: (_) {
-                                  ref
-                                      .read(playerNotifierProvider.notifier)
-                                      .setSleepTimer(mins);
-                                },
+                                onSelected: (_) => _openCustomSleepTimer(
+                                  isEn: isEn,
+                                  activeMinutes: settings.sleepTimerMinutes,
+                                ),
                               ),
-                            );
-                          }).toList(),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -518,8 +569,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ),
                   subtitle: Text(
                     isEn
-                        ? 'Frosted glass panels, navigation, cards, and sheets'
-                        : 'نمای شیشه‌ای در تمام کارت‌ها، پنجره‌ها و نوار پخش',
+                        ? 'Frosted navigation bar and mini player only'
+                        : 'فقط نوار ناوبری و پخش‌کننده کوچک',
                     style: AppTextStyles.caption.copyWith(
                       color: AppColors.textSecondary,
                     ),

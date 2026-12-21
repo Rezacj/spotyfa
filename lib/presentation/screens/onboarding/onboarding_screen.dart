@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:spotyfa/core/theme/app_colors.dart';
 import 'package:spotyfa/core/theme/app_text_styles.dart';
 import 'package:spotyfa/core/utils/responsive.dart';
@@ -18,14 +17,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final PageController _pageController = PageController();
   final TextEditingController _nameController = TextEditingController();
   int _currentPage = 0;
-
-  static const String _logoSvg = '''
-<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M5 9.5C9.5 8 14.5 8.3 18.5 10.5" stroke="black" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M6.5 13C10.2 11.8 14.2 12 17.3 13.8" stroke="black" stroke-width="1.9" stroke-linecap="round"/>
-  <path d="M8 16.2C10.8 15.3 13.8 15.5 16 16.8" stroke="black" stroke-width="1.7" stroke-linecap="round"/>
-</svg>
-''';
 
   @override
   void dispose() {
@@ -155,9 +146,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             Container(
               width: badgeSize,
               height: badgeSize,
-              padding: EdgeInsets.all(compact ? 18 : 24),
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                color: AppColors.primary,
                 shape: BoxShape.circle,
                 boxShadow: [
                   BoxShadow(
@@ -167,7 +157,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                 ],
               ),
-              child: SvgPicture.string(_logoSvg),
+              child: Image.asset(
+                'assets/app_icon.png',
+                fit: BoxFit.contain,
+              ),
             ),
             SizedBox(height: compact ? 24 : 36),
             Text(
@@ -291,7 +284,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.white, fontSize: 16),
               decoration: InputDecoration(
-                hintText: isEn ? 'e.g., Alex...' : 'مثلاً: رضا یا سارا...',
+                hintText: isEn ? 'e.g., Alex...' : 'مثلاً رضا',
                 hintStyle: const TextStyle(color: AppColors.textMuted),
                 filled: true,
                 fillColor: AppColors.surfaceElevated,

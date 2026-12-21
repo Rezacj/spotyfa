@@ -1,11 +1,31 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spotyfa/app.dart';
+import 'package:spotyfa/core/platform/platform_capabilities.dart';
 import 'package:spotyfa/data/datasources/local/audio_player_service.dart';
 import 'package:spotyfa/data/datasources/local/isar_service.dart';
 import 'package:spotyfa/data/datasources/local/shared_prefs_service.dart';
+import 'package:spotyfa/presentation/providers/windows_library_providers.dart';
 
-Future<void> main() async {
+List<String> _extractStartupPaths(List<String> args) {
+  if (!isWindowsDesktop) return const [];
+  final paths = <String>[];
+  for (final raw in args) {
+    final value = raw.trim();
+    if (value.isEmpty || value.startsWith('-')) continue;
+    try {
+      if (FileSystemEntity.typeSync(value) !=
+          FileSystemEntityType.notFound) {
+        paths.add(value);
+      }
+    } catch (_) {}
+  }
+  return paths;
+}
+
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   debugPrint('STARTUP: 1 - Flutter binding initialized');
@@ -32,12 +52,15 @@ Future<void> main() async {
 
     debugPrint('STARTUP: 10 - Calling runApp');
 
+    final startupPaths = _extractStartupPaths(args);
+
     runApp(
       ProviderScope(
         overrides: [
           isarServiceProvider.overrideWithValue(isarService),
           sharedPrefsServiceProvider.overrideWithValue(sharedPrefsService),
           audioPlayerServiceProvider.overrideWithValue(audioPlayerService),
+          windowsStartupPathsProvider.overrideWithValue(startupPaths),
         ],
         child: const SpotyFaApp(),
       ),

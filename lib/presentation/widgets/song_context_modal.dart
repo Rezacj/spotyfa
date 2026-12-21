@@ -35,6 +35,7 @@ class SongContextModal extends ConsumerStatefulWidget {
 class _SongContextModalState extends ConsumerState<SongContextModal> {
   late bool _isFavorite;
   bool _playlistPickerOpen = false;
+  bool _isDeleting = false;
 
   @override
   void initState() {
@@ -64,6 +65,115 @@ class _SongContextModalState extends ConsumerState<SongContextModal> {
           backgroundColor: AppColors.error,
         ),
       );
+    }
+  }
+
+  Future<void> _deleteSong(bool isEn) async {
+    if (_isDeleting) return;
+    final song = widget.song;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: AppColors.surfaceElevated,
+          title: Text(
+            isEn ? 'Delete song from device?' : 'حذف آهنگ از دستگاه؟',
+            style: AppTextStyles.titleMedium,
+          ),
+          content: Text(
+            isEn
+                ? 'The audio file "${song.title}" will be permanently deleted from your device storage and removed from SpotyFa. This cannot be undone.'
+                : 'فایل صوتی «${song.title}» برای همیشه از حافظه دستگاه حذف می‌شود و از SpotyFa هم پاک می‌شود. این کار قابل بازگشت نیست.',
+            style: AppTextStyles.bodyMedium,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(
+                isEn ? 'Cancel' : 'انصراف',
+                style: const TextStyle(color: AppColors.textSecondary),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: Text(
+                isEn ? 'Delete' : 'حذف',
+                style: const TextStyle(
+                  color: AppColors.error,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    setState(() => _isDeleting = true);
+    try {
+      final outcome = await ref
+          .read(musicRepositoryProvider)
+          .deleteSongPhysically(song);
+      if (!mounted) return;
+      if (outcome == SongDeleteOutcome.deleted) {
+        try {
+          await ref
+              .read(playerNotifierProvider.notifier)
+              .removeDeletedSongFromQueue(song.audioId);
+        } catch (_) {}
+        ref.invalidate(songsListProvider);
+        ref.invalidate(favoriteSongsProvider);
+        ref.invalidate(albumsListProvider);
+        ref.invalidate(artistsListProvider);
+        ref.invalidate(recentlyPlayedSongsProvider);
+        if (!mounted) return;
+        navigator.pop();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              isEn
+                  ? 'Song deleted from device.'
+                  : 'آهنگ از حافظه دستگاه حذف شد.',
+            ),
+          ),
+        );
+      } else if (outcome == SongDeleteOutcome.cancelled) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              isEn ? 'Deletion cancelled.' : 'حذف آهنگ لغو شد.',
+            ),
+          ),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              isEn
+                  ? 'Could not delete the audio file. It was not removed from your library.'
+                  : 'امکان حذف فایل صوتی وجود ندارد؛ آهنگ در کتابخانه باقی ماند.',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            isEn
+                ? 'Could not delete the audio file. It was not removed from your library.'
+                : 'امکان حذف فایل صوتی وجود ندارد؛ آهنگ در کتابخانه باقی ماند.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isDeleting = false);
     }
   }
 
@@ -429,6 +539,18 @@ class _SongContextModalState extends ConsumerState<SongContextModal> {
                         icon: Icons.share_rounded,
                         label: isEn ? 'Share Song' : 'اشتراک‌گذاری آهنگ',
                         onTap: () => _shareSong(isEn),
+                      ),
+                      _menuItem(
+                        icon: _isDeleting
+                            ? Icons.hourglass_top_rounded
+                            : Icons.delete_outline_rounded,
+                        iconColor: AppColors.error,
+                        label: _isDeleting
+                            ? (isEn ? 'Deleting…' : 'در حال حذف…')
+                            : (isEn
+                                  ? 'Delete from Device'
+                                  : 'حذف از حافظه دستگاه'),
+                        onTap: () => _deleteSong(isEn),
                       ),
                     ],
                   ),

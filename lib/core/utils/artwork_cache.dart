@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:spotyfa/core/platform/platform_capabilities.dart';
 import 'package:spotyfa/core/utils/default_artwork_service.dart';
 
 enum ArtworkQuality { thumbnail, highRes }
@@ -101,6 +102,31 @@ class ArtworkCache {
     _knownMissing.remove(_cacheKey(songId, ArtworkQuality.highRes));
   }
 
+  /// Removes all memory and disk artwork cached for a deleted song.
+  static Future<void> removeSongArtwork(int songId) async {
+    for (final quality in ArtworkQuality.values) {
+      final key = _cacheKey(songId, quality);
+      if (quality == ArtworkQuality.highRes) {
+        _highResMemory.remove(key);
+      } else {
+        _thumbMemory.remove(key);
+      }
+      _knownMissing.remove(key);
+      _inFlight.remove(key);
+    }
+    try {
+      final dir = await _getDiskCacheDir();
+      if (dir == null) return;
+      for (final quality in ArtworkQuality.values) {
+        final key = _cacheKey(songId, quality);
+        final file = File(p.join(dir.path, '$key.jpg'));
+        if (await file.exists()) {
+          await file.delete();
+        }
+      }
+    } catch (_) {}
+  }
+
   /// Retrieves cached or freshly decoded embedded/MediaStore artwork bytes at [quality].
   /// Returns `null` when only fallback artwork is available.
   static Future<Uint8List?> getArtworkBytes(
@@ -186,7 +212,7 @@ class ArtworkCache {
 
     // 2. Fetch fresh bytes from MediaStore or embedded ID3 metadata
     Uint8List? fetched;
-    if (songId > 0) {
+    if (songId > 0 && !isWindowsDesktop) {
       fetched = await _fetchMediaStoreArtwork(songId, quality);
     }
     if ((fetched == null || fetched.isEmpty) && uri != null && uri.isNotEmpty) {
@@ -216,6 +242,7 @@ class ArtworkCache {
     int songId,
     ArtworkQuality quality,
   ) async {
+    if (isWindowsDesktop) return null;
     try {
       final targetSize = quality == ArtworkQuality.highRes ? 1024 : 180;
       final targetQuality = quality == ArtworkQuality.highRes ? 100 : 85;

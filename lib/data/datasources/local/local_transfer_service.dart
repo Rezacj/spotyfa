@@ -208,7 +208,10 @@ class LocalTransferService {
   static const String multicastGroupIp = '224.0.0.251';
   static const int maxSingleFileBytes = 500 * 1024 * 1024;
   static const int maxTotalSessionBytes = 4 * 1024 * 1024 * 1024;
+  static const int maxOfferBodyBytes = 256 * 1024;
+  static const int maxFilesPerSession = 200;
   static const Duration deviceExpiry = Duration(seconds: 9);
+  static const Duration sessionExpiry = Duration(hours: 2);
 
   final MusicRepositoryImpl _repository;
   final int discoveryPort;
@@ -223,8 +226,9 @@ class LocalTransferService {
   bool _isHosting = false;
   bool _isDiscovering = false;
   bool _isDisposed = false;
-  bool _cancelRequested = false;
+  bool _sendCancelRequested = false;
   HttpClient? _activeClient;
+  Future<void> _commitChain = Future<void>.value();
 
   final Map<String, DiscoveredPeerDevice> _peers = {};
   final Map<String, _ApprovedSession> _approvedSessions = {};
@@ -277,6 +281,48 @@ class LocalTransferService {
     if (Platform.isMacOS) return 'macOS';
     if (Platform.isLinux) return 'Linux';
     return 'Device';
+  }
+
+  /// Only private, link-local, or loopback addresses are accepted by the
+  /// transfer service. Public addresses are always rejected even if a port is
+  /// reachable through a router or firewall rule.
+  static bool isLocalNetworkAddress(InternetAddress address) {
+    if (address.isLoopback) return true;
+    if (address.type == InternetAddressType.IPv4) {
+      final parts = address.address.split('.');
+      if (parts.length != 4) return false;
+      final octets = <int>[];
+      for (final part in parts) {
+        final value = int.tryParse(part);
+        if (value == null || value < 0 || value > 255) return false;
+        octets.add(value);
+      }
+      if (octets[0] == 10) return true;
+      if (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31) return true;
+      if (octets[0] == 192 && octets[1] == 168) return true;
+      if (octets[0] == 169 && octets[1] == 254) return true;
+      return false;
+    }
+    if (address.type == InternetAddressType.IPv6) {
+      final lower = address.address.toLowerCase();
+      return lower == '::1' ||
+          lower.startsWith('fe80:') ||
+          lower.startsWith('fc') ||
+          lower.startsWith('fd');
+    }
+    return false;
+  }
+
+  Future<T> _withCommitLock<T>(Future<T> Function() action) async {
+    final previous = _commitChain;
+    final gate = Completer<void>();
+    _commitChain = gate.future;
+    await previous;
+    try {
+      return await action();
+    } finally {
+      if (!gate.isCompleted) gate.complete();
+    }
   }
 
   /// Strictly sanitizes a sender-provided filename to prevent path traversal,
@@ -397,11 +443,19 @@ class LocalTransferService {
   Future<void> stopHosting() async {
     _isHosting = false;
     _cancelPendingApprovals();
+    _cancelApprovedSessions();
     if (!_isDiscovering) {
       await _stopUdpAndTimers();
       await _server?.close(force: true);
       _server = null;
     }
+  }
+
+  void _cancelApprovedSessions() {
+    for (final session in _approvedSessions.values) {
+      session.cancelled = true;
+    }
+    _approvedSessions.clear();
   }
 
   /// Starts active LAN peer discovery (`Find Devices`).
@@ -410,13 +464,22 @@ class LocalTransferService {
     if (deviceName != null) updateDeviceName(deviceName);
     _isDiscovering = true;
 
-    if (_server == null) {
-      await startHosting(deviceName: _deviceName, enableUdpDiscovery: true);
-    } else {
-      await _ensureDiscoverySocket();
+    try {
+      if (_server == null) {
+        await startHosting(deviceName: _deviceName, enableUdpDiscovery: true);
+      } else {
+        await _ensureDiscoverySocket();
+      }
+      await refreshDiscovery();
+    } catch (_) {
+      _isDiscovering = false;
+      if (!_isHosting) {
+        await _stopUdpAndTimers();
+        await _server?.close(force: true);
+        _server = null;
+      }
+      rethrow;
     }
-
-    await refreshDiscovery();
   }
 
   Future<void> refreshDiscovery() async {
@@ -442,6 +505,7 @@ class LocalTransferService {
     _isDiscovering = false;
     cancelActiveTransfer();
     _cancelPendingApprovals();
+    _cancelApprovedSessions();
     _peers.clear();
     _emitPeers();
     await _stopUdpAndTimers();
@@ -464,14 +528,27 @@ class LocalTransferService {
           socket.joinMulticast(InternetAddress(multicastGroupIp));
         } catch (_) {}
 
-        socket.listen((event) {
-          if (event == RawSocketEvent.read) {
-            final dg = socket.receive();
-            if (dg != null) {
-              _handleUdpDatagram(dg);
+        socket.listen(
+          (event) {
+            if (event == RawSocketEvent.read) {
+              final dg = socket.receive();
+              if (dg != null) {
+                _handleUdpDatagram(dg);
+              }
             }
-          }
-        });
+          },
+          onDone: () {
+            if (identical(_udpSocket, socket)) {
+              _udpSocket = null;
+            }
+          },
+          onError: (_) {
+            if (identical(_udpSocket, socket)) {
+              _udpSocket = null;
+            }
+          },
+          cancelOnError: false,
+        );
         _udpSocket = socket;
       } catch (_) {
         // Fallback: bind ephemeral UDP port so we can still send probes if
@@ -483,14 +560,27 @@ class LocalTransferService {
             reuseAddress: true,
           );
           socket.broadcastEnabled = true;
-          socket.listen((event) {
-            if (event == RawSocketEvent.read) {
-              final dg = socket.receive();
-              if (dg != null) {
-                _handleUdpDatagram(dg);
+          socket.listen(
+            (event) {
+              if (event == RawSocketEvent.read) {
+                final dg = socket.receive();
+                if (dg != null) {
+                  _handleUdpDatagram(dg);
+                }
               }
-            }
-          });
+            },
+            onDone: () {
+              if (identical(_udpSocket, socket)) {
+                _udpSocket = null;
+              }
+            },
+            onError: (_) {
+              if (identical(_udpSocket, socket)) {
+                _udpSocket = null;
+              }
+            },
+            cancelOnError: false,
+          );
           _udpSocket = socket;
         } catch (_) {}
       }
@@ -498,13 +588,44 @@ class LocalTransferService {
 
     _beaconTimer ??= Timer.periodic(const Duration(seconds: 2), (_) {
       if (_isHosting || _isDiscovering) {
-        _broadcastPresenceBeacon(isProbe: false);
+        final socket = _udpSocket;
+        if (socket == null) {
+          unawaited(
+            _ensureDiscoverySocket().then((_) {
+              if (_isHosting || _isDiscovering) {
+                unawaited(_broadcastPresenceBeacon(isProbe: false));
+              }
+            }),
+          );
+        } else {
+          unawaited(_broadcastPresenceBeacon(isProbe: false));
+        }
       }
     });
 
     _cleanupTimer ??= Timer.periodic(const Duration(seconds: 3), (_) {
       _pruneStalePeers();
+      _pruneExpiredSessions();
     });
+  }
+
+  void _pruneExpiredSessions() {
+    final now = DateTime.now();
+    final expiredIds = <String>{};
+    _approvedSessions.removeWhere((sessionId, session) {
+      final expired = now.difference(session.createdAt) > sessionExpiry;
+      if (expired) expiredIds.add(sessionId);
+      return expired;
+    });
+    if (expiredIds.isEmpty) return;
+    final partFiles = List<File>.from(_activeTempPartFiles);
+    for (final part in partFiles) {
+      final name = p.basename(part.path);
+      if (expiredIds.any((id) => name.startsWith('.incoming_${id}_'))) {
+        _activeTempPartFiles.remove(part);
+        unawaited(_deleteFileQuietly(part));
+      }
+    }
   }
 
   Future<void> _stopUdpAndTimers() async {
@@ -565,15 +686,27 @@ class LocalTransferService {
       }
     } catch (_) {}
 
+    var sentAny = false;
     for (final target in targets) {
       try {
-        socket.send(data, target, discoveryPort);
+        if (socket.send(data, target, discoveryPort) > 0) {
+          sentAny = true;
+        }
       } catch (_) {}
+    }
+    if (!sentAny &&
+        identical(_udpSocket, socket) &&
+        (_isHosting || _isDiscovering)) {
+      // The active network interface may have changed or gone away. Recreate
+      // the UDP socket on the next beacon tick.
+      socket.close();
+      _udpSocket = null;
     }
   }
 
   void _handleUdpDatagram(Datagram dg) {
     try {
+      if (!isLocalNetworkAddress(dg.address)) return;
       final decoded = jsonDecode(utf8.decode(dg.data));
       if (decoded is! Map<String, dynamic>) return;
       if (decoded['app'] != _beaconMagic) return;
@@ -635,6 +768,14 @@ class LocalTransferService {
 
   Future<void> _handleHttpRequest(HttpRequest request) async {
     try {
+      final remoteAddress = request.connectionInfo?.remoteAddress;
+      if (remoteAddress == null ||
+          !isLocalNetworkAddress(remoteAddress)) {
+        _writeJson(request.response, HttpStatus.forbidden, {
+          'error': 'Only local-network connections are allowed.',
+        });
+        return;
+      }
       final path = request.uri.path;
       if (request.method == 'GET' && path == '/ping') {
         _writeJson(request.response, HttpStatus.ok, {
@@ -663,7 +804,6 @@ class LocalTransferService {
         if (session != null) {
           session.cancelled = true;
         }
-        _cancelRequested = true;
         _writeJson(request.response, HttpStatus.ok, {'cancelled': true});
         return;
       }
@@ -686,8 +826,18 @@ class LocalTransferService {
       return;
     }
 
-    final bodyText = await utf8.decoder.bind(request).join();
-    final jsonMap = jsonDecode(bodyText);
+    final bodyBytes = <int>[];
+    await for (final chunk in request) {
+      if (bodyBytes.length + chunk.length > maxOfferBodyBytes) {
+        _writeJson(request.response, HttpStatus.requestEntityTooLarge, {
+          'accepted': false,
+          'error': 'Offer payload is too large.',
+        });
+        return;
+      }
+      bodyBytes.addAll(chunk);
+    }
+    final jsonMap = jsonDecode(utf8.decode(bodyBytes));
     if (jsonMap is! Map<String, dynamic>) {
       _writeJson(request.response, HttpStatus.badRequest, {
         'accepted': false,
@@ -705,15 +855,17 @@ class LocalTransferService {
     if (sessionId.isEmpty ||
         senderId.isEmpty ||
         rawFiles is! List ||
-        rawFiles.isEmpty) {
+        rawFiles.isEmpty ||
+        rawFiles.length > maxFilesPerSession) {
       _writeJson(request.response, HttpStatus.badRequest, {
         'accepted': false,
-        'error': 'Offer must contain at least one file.',
+        'error': 'Offer must contain between 1 and $maxFilesPerSession files.',
       });
       return;
     }
 
     final files = <TransferFileOffer>[];
+    final fileIds = <String>{};
     var totalOfferBytes = 0;
     for (final item in rawFiles) {
       if (item is! Map<String, dynamic>) {
@@ -725,11 +877,12 @@ class LocalTransferService {
       }
       final offer = TransferFileOffer.fromJson(item);
       if (offer.fileId.isEmpty ||
+          !fileIds.add(offer.fileId) ||
           offer.sizeBytes <= 0 ||
           offer.sizeBytes > maxSingleFileBytes) {
         _writeJson(request.response, HttpStatus.badRequest, {
           'accepted': false,
-          'error': 'File size out of valid bounds.',
+          'error': 'Invalid or duplicate file descriptor.',
         });
         return;
       }
@@ -793,7 +946,6 @@ class LocalTransferService {
       offer: incoming,
       transferToken: token,
     );
-    _cancelRequested = false;
 
     _emitProgress(
       TransferProgressSnapshot(
@@ -848,7 +1000,38 @@ class LocalTransferService {
       return;
     }
 
-    final importDir = await _repository.getManagedImportDirectory();
+    if (request.contentLength >= 0 &&
+        request.contentLength != fileOffer.sizeBytes) {
+      _writeJson(request.response, HttpStatus.badRequest, {
+        'error': 'Upload size does not match approved file metadata.',
+      });
+      return;
+    }
+
+    final Directory importDir;
+    try {
+      importDir = await _repository.getTransferDestinationDirectory();
+    } catch (e) {
+      _emitProgress(
+        TransferProgressSnapshot(
+          phase: TransferPhase.failed,
+          direction: TransferDirection.receiving,
+          peerName: session.offer.senderName,
+          currentFileName: safeName,
+          currentFileIndex: session.completedFiles + 1,
+          totalFiles: session.offer.files.length,
+          bytesTransferred: session.totalReceivedBytes,
+          totalBytes: session.offer.totalBytes,
+          errorMessage: e.toString(),
+          importedCount: session.completedFiles,
+        ),
+      );
+      _writeJson(request.response, HttpStatus.internalServerError, {
+        'saved': false,
+        'error': e.toString(),
+      });
+      return;
+    }
     final partFile = File(
       p.join(importDir.path, '.incoming_${sessionId}_${fileOffer.fileId}.part'),
     );
@@ -861,7 +1044,7 @@ class LocalTransferService {
     try {
       sink = partFile.openWrite(mode: FileMode.writeOnly);
       await for (final chunk in request) {
-        if (session.cancelled || _cancelRequested) {
+        if (session.cancelled) {
           throw StateError('Transfer cancelled.');
         }
         receivedForFile += chunk.length;
@@ -895,7 +1078,7 @@ class LocalTransferService {
       await sink.close();
       sink = null;
 
-      if (session.cancelled || _cancelRequested) {
+      if (session.cancelled) {
         throw StateError('Transfer cancelled.');
       }
 
@@ -905,18 +1088,24 @@ class LocalTransferService {
         );
       }
 
-      final destFile = resolveUniqueDestination(importDir, safeName);
-      final committed = await partFile.rename(destFile.path);
-      _activeTempPartFiles.remove(partFile);
-
-      final savedSong = await _repository.registerTransferredAudioFile(
-        file: committed,
-        originalFileName: safeName,
-        title: fileOffer.title,
-        artist: fileOffer.artist,
-        album: fileOffer.album,
-        durationMs: fileOffer.durationMs,
-      );
+      final savedSong = await _withCommitLock(() async {
+        final destFile = resolveUniqueDestination(importDir, safeName);
+        final committed = await partFile.rename(destFile.path);
+        _activeTempPartFiles.remove(partFile);
+        try {
+          return await _repository.registerTransferredAudioFile(
+            file: committed,
+            originalFileName: safeName,
+            title: fileOffer.title,
+            artist: fileOffer.artist,
+            album: fileOffer.album,
+            durationMs: fileOffer.durationMs,
+          );
+        } catch (_) {
+          await _deleteFileQuietly(committed);
+          rethrow;
+        }
+      });
 
       session.completedFiles += 1;
       session.totalReceivedBytes += receivedForFile;
@@ -960,7 +1149,7 @@ class LocalTransferService {
       await _deleteFileQuietly(partFile);
       _activeTempPartFiles.remove(partFile);
 
-      final cancelled = session.cancelled || _cancelRequested;
+      final cancelled = session.cancelled;
       if (cancelled) {
         _approvedSessions.remove(sessionId);
       }
@@ -998,63 +1187,88 @@ class LocalTransferService {
     if (senderDisplayName != null) {
       updateDeviceName(senderDisplayName);
     }
+    if (songs.length > maxFilesPerSession) {
+      _emitProgress(
+        TransferProgressSnapshot(
+          phase: TransferPhase.failed,
+          direction: TransferDirection.sending,
+          peerName: target.deviceName,
+          errorMessage:
+              'A transfer cannot contain more than $maxFilesPerSession files.',
+        ),
+      );
+      return false;
+    }
 
-    _cancelRequested = false;
+    _sendCancelRequested = false;
 
     final prepared = <_PreparedSendFile>[];
     var totalBytes = 0;
 
-    for (var i = 0; i < songs.length; i++) {
-      final song = songs[i];
-      File? file = _resolveLocalFile(song.uri);
-      if ((file == null || !file.existsSync()) && localFileResolver != null) {
-        file = await localFileResolver!(song);
-      }
-      if (file == null || !file.existsSync()) {
-        _emitProgress(
-          TransferProgressSnapshot(
-            phase: TransferPhase.failed,
-            direction: TransferDirection.sending,
-            peerName: target.deviceName,
-            errorMessage: 'Audio file "${song.title}" could not be read.',
+    try {
+      for (var i = 0; i < songs.length; i++) {
+        final song = songs[i];
+        File? file = _resolveLocalFile(song.uri);
+        if ((file == null || !file.existsSync()) &&
+            localFileResolver != null) {
+          file = await localFileResolver!(song);
+        }
+        if (file == null || !file.existsSync()) {
+          _emitProgress(
+            TransferProgressSnapshot(
+              phase: TransferPhase.failed,
+              direction: TransferDirection.sending,
+              peerName: target.deviceName,
+              errorMessage: 'Audio file "${song.title}" could not be read.',
+            ),
+          );
+          return false;
+        }
+
+        final stat = await file.stat();
+        if (stat.size <= 0 || stat.size > maxSingleFileBytes) {
+          _emitProgress(
+            TransferProgressSnapshot(
+              phase: TransferPhase.failed,
+              direction: TransferDirection.sending,
+              peerName: target.deviceName,
+              errorMessage: 'Invalid file size for "${song.title}".',
+            ),
+          );
+          return false;
+        }
+
+        final candidateName = song.displayName.trim().isNotEmpty
+            ? song.displayName.trim()
+            : p.basename(file.path);
+        final safeName = sanitizeAudioFileName(candidateName);
+
+        totalBytes += stat.size;
+        prepared.add(
+          _PreparedSendFile(
+            offer: TransferFileOffer(
+              fileId: 'f_${i}_${_generateRandomHex(4)}',
+              fileName: safeName,
+              sizeBytes: stat.size,
+              title: song.title,
+              artist: song.artist,
+              album: song.album,
+              durationMs: song.duration,
+            ),
+            file: file,
           ),
         );
-        return false;
       }
-
-      final stat = await file.stat();
-      if (stat.size <= 0 || stat.size > maxSingleFileBytes) {
-        _emitProgress(
-          TransferProgressSnapshot(
-            phase: TransferPhase.failed,
-            direction: TransferDirection.sending,
-            peerName: target.deviceName,
-            errorMessage: 'Invalid file size for "${song.title}".',
-          ),
-        );
-        return false;
-      }
-
-      final candidateName = song.displayName.trim().isNotEmpty
-          ? song.displayName.trim()
-          : p.basename(file.path);
-      final safeName = sanitizeAudioFileName(candidateName);
-
-      totalBytes += stat.size;
-      prepared.add(
-        _PreparedSendFile(
-          offer: TransferFileOffer(
-            fileId: 'f_${i}_${_generateRandomHex(4)}',
-            fileName: safeName,
-            sizeBytes: stat.size,
-            title: song.title,
-            artist: song.artist,
-            album: song.album,
-            durationMs: song.duration,
-          ),
-          file: file,
+    } catch (e) {
+      _emitProgress(
+        TransferProgressSnapshot(
+          phase: TransferPhase.failed,
+          direction: TransferDirection.sending,
+          peerName: target.deviceName,
+          errorMessage: e.toString(),
         ),
       );
+      return false;
     }
 
     final sessionId = _generateRandomHex(8);
@@ -1094,7 +1308,7 @@ class LocalTransferService {
       final offerBody = await utf8.decoder.bind(offerResp).join();
       final offerJson = jsonDecode(offerBody) as Map<String, dynamic>;
 
-      if (_cancelRequested) {
+      if (_sendCancelRequested) {
         _emitProgress(
           TransferProgressSnapshot(
             phase: TransferPhase.cancelled,
@@ -1128,7 +1342,7 @@ class LocalTransferService {
       final sw = Stopwatch()..start();
 
       for (var i = 0; i < prepared.length; i++) {
-        if (_cancelRequested) {
+        if (_sendCancelRequested) {
           await _notifyRemoteCancel(target, sessionId);
           _emitProgress(
             TransferProgressSnapshot(
@@ -1162,7 +1376,7 @@ class LocalTransferService {
         );
 
         await for (final chunk in entry.file.openRead()) {
-          if (_cancelRequested) {
+          if (_sendCancelRequested) {
             uploadReq.abort();
             await _notifyRemoteCancel(target, sessionId);
             _emitProgress(
@@ -1200,7 +1414,7 @@ class LocalTransferService {
           );
         }
 
-        if (_cancelRequested) {
+        if (_sendCancelRequested) {
           uploadReq.abort();
           await _notifyRemoteCancel(target, sessionId);
           _emitProgress(
@@ -1219,10 +1433,18 @@ class LocalTransferService {
         }
 
         final uploadResp = await uploadReq.close();
-        await uploadResp.drain<void>();
+        final uploadBody = await utf8.decoder.bind(uploadResp).join();
         if (uploadResp.statusCode != HttpStatus.ok) {
+          String? remoteError;
+          try {
+            final decoded = jsonDecode(uploadBody);
+            if (decoded is Map<String, dynamic>) {
+              remoteError = decoded['error']?.toString();
+            }
+          } catch (_) {}
           throw StateError(
-            'Upload rejected for ${entry.offer.fileName} (HTTP ${uploadResp.statusCode}).',
+            remoteError ??
+                'Upload rejected for ${entry.offer.fileName} (HTTP ${uploadResp.statusCode}).',
           );
         }
       }
@@ -1242,7 +1464,7 @@ class LocalTransferService {
       );
       return true;
     } catch (e) {
-      if (_cancelRequested) {
+      if (_sendCancelRequested) {
         await _notifyRemoteCancel(target, sessionId);
         _emitProgress(
           TransferProgressSnapshot(
@@ -1254,6 +1476,9 @@ class LocalTransferService {
           ),
         );
       } else {
+        final message = e is SocketException
+            ? 'Could not connect to ${target.deviceName}. Make sure both devices are on the same local Wi-Fi and allow SpotyFa through the firewall if prompted.'
+            : e.toString();
         _emitProgress(
           TransferProgressSnapshot(
             phase: TransferPhase.failed,
@@ -1261,7 +1486,7 @@ class LocalTransferService {
             peerName: target.deviceName,
             totalFiles: prepared.length,
             totalBytes: totalBytes,
-            errorMessage: e.toString(),
+            errorMessage: message,
           ),
         );
       }
@@ -1298,7 +1523,7 @@ class LocalTransferService {
   }
 
   void cancelActiveTransfer() {
-    _cancelRequested = true;
+    _sendCancelRequested = true;
     for (final s in _approvedSessions.values) {
       s.cancelled = true;
     }

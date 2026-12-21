@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spotyfa/core/platform/platform_capabilities.dart';
 import 'package:spotyfa/core/theme/app_colors.dart';
 import 'package:spotyfa/core/theme/app_text_styles.dart';
 import 'package:spotyfa/core/utils/artwork_cache.dart';
@@ -20,6 +21,23 @@ class LocalTransferScreen extends ConsumerStatefulWidget {
 }
 
 class _LocalTransferScreenState extends ConsumerState<LocalTransferScreen> {
+  DiscoveredPeerDevice? _lastSendTarget;
+  List<SongModel> _lastSendSongs = const [];
+
+  Future<void> _sendToPeer(
+    DiscoveredPeerDevice peer,
+    List<SongModel> songs,
+  ) async {
+    if (!mounted) return;
+    setState(() {
+      _lastSendTarget = peer;
+      _lastSendSongs = List<SongModel>.unmodifiable(songs);
+    });
+    await ref
+        .read(localTransferNotifierProvider.notifier)
+        .sendSongs(target: peer, songs: songs);
+  }
+
   Future<void> _selectAndSendSongs(DiscoveredPeerDevice peer, bool isEn) async {
     final songs = ref.read(songsListProvider).valueOrNull ?? const [];
     if (songs.isEmpty) {
@@ -47,11 +65,7 @@ class _LocalTransferScreenState extends ConsumerState<LocalTransferScreen> {
     );
 
     if (selected == null || selected.isEmpty || !mounted) return;
-    unawaited(
-      ref
-          .read(localTransferNotifierProvider.notifier)
-          .sendSongs(target: peer, songs: selected),
-    );
+    unawaited(_sendToPeer(peer, selected));
   }
 
   @override
@@ -62,6 +76,15 @@ class _LocalTransferScreenState extends ConsumerState<LocalTransferScreen> {
     );
     final responsive = ResponsiveLayout.of(context);
     final progress = transferState.progress;
+    final canRetry =
+        progress.direction == TransferDirection.sending &&
+        (progress.phase == TransferPhase.failed ||
+            progress.phase == TransferPhase.rejected ||
+            progress.phase == TransferPhase.cancelled) &&
+        _lastSendTarget != null &&
+        _lastSendSongs.isNotEmpty;
+    final lastTarget = _lastSendTarget;
+    final lastSongs = _lastSendSongs;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -135,6 +158,35 @@ class _LocalTransferScreenState extends ConsumerState<LocalTransferScreen> {
                     ],
                   ),
                 ),
+                if (isWindowsDesktop) ...[
+                  const SizedBox(height: 12),
+                  GlassContainer(
+                    solidColor: AppColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(18),
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.shield_outlined,
+                          color: AppColors.primary,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isEn
+                                ? 'If Windows Firewall prompts, allow SpotyFa on Private networks. Transfers stay entirely on your local Wi-Fi and do not require internet or administrator privileges.'
+                                : 'در صورت نمایش پیام Windows Firewall، SpotyFa را برای شبکه‌های خصوصی (Private) مجاز کنید. انتقال فقط روی وای‌فای محلی انجام می‌شود و به اینترنت یا دسترسی مدیر نیاز ندارد.',
+                            style: AppTextStyles.caption.copyWith(
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
 
                 // Active / Recent Transfer Progress Card
@@ -149,6 +201,9 @@ class _LocalTransferScreenState extends ConsumerState<LocalTransferScreen> {
                     onDismiss: () => ref
                         .read(localTransferNotifierProvider.notifier)
                         .resetProgress(),
+                    onRetry: canRetry && lastTarget != null
+                        ? () => unawaited(_sendToPeer(lastTarget, lastSongs))
+                        : null,
                   ),
                   const SizedBox(height: 16),
                 ],
@@ -357,12 +412,28 @@ class _PeerDeviceTile extends StatelessWidget {
         child: Icon(icon, color: AppColors.primary, size: 22),
       ),
       title: Text(peer.deviceName, style: AppTextStyles.titleMedium),
-      subtitle: Directionality(
-        textDirection: TextDirection.ltr,
-        child: Text(
-          '${peer.platform} • ${peer.hostAddress}',
-          style: AppTextStyles.caption.copyWith(color: AppColors.textSecondary),
-        ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(
+              '${peer.platform} • ${peer.hostAddress}',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            isEn ? 'Online • Ready to receive' : 'آنلاین • آماده دریافت',
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.primary,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
       trailing: ElevatedButton.icon(
         onPressed: busy ? null : onSendTap,
@@ -389,12 +460,14 @@ class _TransferProgressCard extends StatelessWidget {
   final bool isEn;
   final VoidCallback onCancel;
   final VoidCallback onDismiss;
+  final VoidCallback? onRetry;
 
   const _TransferProgressCard({
     required this.progress,
     required this.isEn,
     required this.onCancel,
     required this.onDismiss,
+    this.onRetry,
   });
 
   String _formatBytes(int bytes) {
@@ -481,7 +554,16 @@ class _TransferProgressCard extends StatelessWidget {
                     ),
                   ),
                 )
-              else
+              else ...[
+                if (onRetry != null)
+                  TextButton.icon(
+                    onPressed: onRetry,
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: Text(
+                      isEn ? 'Retry' : 'تلاش مجدد',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 IconButton(
                   icon: const Icon(
                     Icons.close_rounded,
@@ -490,6 +572,7 @@ class _TransferProgressCard extends StatelessWidget {
                   ),
                   onPressed: onDismiss,
                 ),
+              ],
             ],
           ),
           if (progress.currentFileName.isNotEmpty) ...[

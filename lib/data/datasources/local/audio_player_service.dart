@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:spotyfa/core/audio/audio_dsp_processor.dart';
+import 'package:spotyfa/core/platform/platform_capabilities.dart';
 import 'package:spotyfa/core/utils/artwork_cache.dart';
+import 'package:spotyfa/data/datasources/local/spotyfa_audio_player.dart';
 import 'package:spotyfa/data/models/settings_model.dart';
 import 'package:spotyfa/data/models/song_model.dart';
 
@@ -93,10 +95,62 @@ final audioPlayerServiceProvider = Provider<AudioPlayerService>((ref) {
   throw UnimplementedError('AudioPlayerService must be overridden in main');
 });
 
+/// Playback state for the Story Studio clip preview, which temporarily reuses
+/// the main player's loaded source without changing the queue.
+class StoryPreviewPlaybackState {
+  final bool isSessionActive;
+  final bool isPlaying;
+  final bool reachedEnd;
+  final Duration position;
+  final Duration segmentStart;
+  final Duration segmentEnd;
+  final int? songAudioId;
+
+  const StoryPreviewPlaybackState({
+    required this.isSessionActive,
+    required this.isPlaying,
+    required this.reachedEnd,
+    required this.position,
+    required this.segmentStart,
+    required this.segmentEnd,
+    required this.songAudioId,
+  });
+
+  static const StoryPreviewPlaybackState idle = StoryPreviewPlaybackState(
+    isSessionActive: false,
+    isPlaying: false,
+    reachedEnd: false,
+    position: Duration.zero,
+    segmentStart: Duration.zero,
+    segmentEnd: Duration.zero,
+    songAudioId: null,
+  );
+
+  StoryPreviewPlaybackState copyWith({
+    bool? isSessionActive,
+    bool? isPlaying,
+    bool? reachedEnd,
+    Duration? position,
+    Duration? segmentStart,
+    Duration? segmentEnd,
+    int? songAudioId,
+  }) {
+    return StoryPreviewPlaybackState(
+      isSessionActive: isSessionActive ?? this.isSessionActive,
+      isPlaying: isPlaying ?? this.isPlaying,
+      reachedEnd: reachedEnd ?? this.reachedEnd,
+      position: position ?? this.position,
+      segmentStart: segmentStart ?? this.segmentStart,
+      segmentEnd: segmentEnd ?? this.segmentEnd,
+      songAudioId: songAudioId ?? this.songAudioId,
+    );
+  }
+}
+
 class AudioPlayerService {
   final AndroidEqualizer _equalizer = AndroidEqualizer();
   final AndroidLoudnessEnhancer _loudnessEnhancer = AndroidLoudnessEnhancer();
-  late final AudioPlayer _player;
+  late final SpotyFaAudioPlayer _player;
 
   SpotyFaAudioHandler? _audioHandler;
   AudioSession? _audioSession;
@@ -114,6 +168,7 @@ class AudioPlayerService {
       StreamController<List<SongModel>>.broadcast();
 
   List<SongModel> _currentPlaylist = [];
+  ConcatenatingAudioSource? _activePlaylistSource;
   SettingsModel? _latestSettings;
   double _userVolume = 1.0;
   bool _resumeAfterInterruption = false;
@@ -152,12 +207,35 @@ class AudioPlayerService {
   StreamSubscription<int?>? _androidSessionSub;
   StreamSubscription<PlayerState>? _playerStateSub;
 
+  // Story Studio clip preview state. The preview reuses the main player's
+  // currently loaded source and never changes the queue or playlist index.
+  final StreamController<StoryPreviewPlaybackState>
+  _storyPreviewStateController =
+      StreamController<StoryPreviewPlaybackState>.broadcast();
+  StoryPreviewPlaybackState _storyPreviewState =
+      StoryPreviewPlaybackState.idle;
+  bool _storyPreviewSessionActive = false;
+  Duration _storyPreviewOriginalPosition = Duration.zero;
+  bool _storyPreviewOriginalWasPlaying = false;
+  LoopMode _storyPreviewOriginalLoopMode = LoopMode.off;
+  Duration _storyPreviewClipStart = Duration.zero;
+  Duration _storyPreviewClipEnd = Duration.zero;
+  bool _storyPreviewEnding = false;
+  StreamSubscription<Duration>? _storyPreviewPositionSub;
+  StreamSubscription<PlayerState>? _storyPreviewPlayerStateSub;
+
   AudioPlayerService() {
-    _player = AudioPlayer(
-      audioPipeline: AudioPipeline(
-        androidAudioEffects: [_equalizer, _loudnessEnhancer],
-      ),
-    );
+    if (isWindowsDesktop) {
+      _player = WindowsMciAudioPlayer();
+    } else {
+      _player = JustAudioPlayerAdapter(
+        AudioPlayer(
+          audioPipeline: AudioPipeline(
+            androidAudioEffects: [_equalizer, _loudnessEnhancer],
+          ),
+        ),
+      );
+    }
     // Set volume to 0 immediately to prevent any audio output at full volume
     // before restorePreferences() applies the user's saved volume.
     // This is a critical guard against startup volume spikes.
@@ -199,7 +277,8 @@ class AudioPlayerService {
     });
   }
 
-  AudioPlayer get player => _player;
+  SpotyFaAudioPlayer get player => _player;
+  bool get supportsHardwareDsp => !isWindowsDesktop;
   List<SongModel> get currentPlaylist => _currentPlaylist;
 
   Stream<PlayerState> get playerStateStream => _player.playerStateStream;
@@ -270,6 +349,10 @@ class AudioPlayerService {
   Stream<String> get errorStream => _errorController.stream;
   Stream<List<SongModel>> get playlistStream =>
       _playlistStreamController.stream;
+  Stream<StoryPreviewPlaybackState> get storyPreviewStateStream =>
+      _storyPreviewStateController.stream;
+  StoryPreviewPlaybackState get storyPreviewState => _storyPreviewState;
+  bool get isStoryPreviewSessionActive => _storyPreviewSessionActive;
 
   bool get _isEnglish => _latestSettings?.localeCode == 'en';
 
@@ -284,120 +367,144 @@ class AudioPlayerService {
     final initStart = DateTime.now();
     _logInit('init() started', start: initStart);
 
-    _logInit('AudioSession.instance', start: initStart);
-    final sessionStart = DateTime.now();
-    try {
-      _audioSession = await AudioSession.instance;
-      _logInit('AudioSession.instance completed', start: sessionStart);
-    } on MissingPluginException catch (e, st) {
-      _logInitError(
-        'AudioSession.instance MissingPluginException',
-        e,
-        st,
-        start: sessionStart,
-      );
-    } catch (e, st) {
-      _logInitError('AudioSession.instance error', e, st, start: sessionStart);
-    }
+    if (!isWindowsDesktop) {
+      _logInit('AudioSession.instance', start: initStart);
+      final sessionStart = DateTime.now();
+      try {
+        _audioSession = await AudioSession.instance;
+        _logInit('AudioSession.instance completed', start: sessionStart);
+      } on MissingPluginException catch (e, st) {
+        _logInitError(
+          'AudioSession.instance MissingPluginException',
+          e,
+          st,
+          start: sessionStart,
+        );
+      } catch (e, st) {
+        _logInitError(
+          'AudioSession.instance error',
+          e,
+          st,
+          start: sessionStart,
+        );
+      }
 
-    _logInit('AudioSession.configure', start: initStart);
-    final configureStart = DateTime.now();
-    try {
-      await _audioSession!.configure(const AudioSessionConfiguration.music());
-      _logInit('AudioSession.configure completed', start: configureStart);
-    } on MissingPluginException catch (e, st) {
-      _logInitError(
-        'AudioSession.configure MissingPluginException',
-        e,
-        st,
-        start: configureStart,
-      );
-    } catch (e, st) {
-      _logInitError(
-        'AudioSession.configure error',
-        e,
-        st,
-        start: configureStart,
-      );
-    }
+      _logInit('AudioSession.configure', start: initStart);
+      final configureStart = DateTime.now();
+      try {
+        await _audioSession!.configure(
+          const AudioSessionConfiguration.music(),
+        );
+        _logInit('AudioSession.configure completed', start: configureStart);
+      } on MissingPluginException catch (e, st) {
+        _logInitError(
+          'AudioSession.configure MissingPluginException',
+          e,
+          st,
+          start: configureStart,
+        );
+      } catch (e, st) {
+        _logInitError(
+          'AudioSession.configure error',
+          e,
+          st,
+          start: configureStart,
+        );
+      }
 
-    try {
-      _noisySub = _audioSession!.becomingNoisyEventStream.listen((_) {
-        _logInitialVolume('becomingNoisyEventStream -> pause()');
-        pause();
-      });
+      try {
+        _noisySub = _audioSession!.becomingNoisyEventStream.listen((_) {
+          _logInitialVolume('becomingNoisyEventStream -> pause()');
+          pause();
+        });
 
-      _interruptionSub = _audioSession!.interruptionEventStream.listen((event) {
-        if (event.begin) {
-          switch (event.type) {
-            case AudioInterruptionType.duck:
-              _logInitialVolume('interruption duck -> setVolume(_userVolume * 0.3)');
-              _player.setVolume((_userVolume * 0.3).clamp(0.0, 1.0));
-              break;
-            case AudioInterruptionType.pause:
-            case AudioInterruptionType.unknown:
-              _resumeAfterInterruption = _player.playing;
-              _logInitialVolume('interruption pause/unknown -> pause() _resumeAfterInterruption=$_resumeAfterInterruption');
-              pause();
-              break;
-          }
-        } else {
-          switch (event.type) {
-            case AudioInterruptionType.duck:
-              _logInitialVolume('interruption duck end -> setVolume(_userVolume)');
-              _player.setVolume(_userVolume);
-              break;
-            case AudioInterruptionType.pause:
-              if (_resumeAfterInterruption) {
+        _interruptionSub = _audioSession!.interruptionEventStream.listen((
+          event,
+        ) {
+          if (event.begin) {
+            switch (event.type) {
+              case AudioInterruptionType.duck:
+                _logInitialVolume(
+                  'interruption duck -> setVolume(_userVolume * 0.3)',
+                );
+                _player.setVolume((_userVolume * 0.3).clamp(0.0, 1.0));
+                break;
+              case AudioInterruptionType.pause:
+              case AudioInterruptionType.unknown:
+                _resumeAfterInterruption = _player.playing;
+                _logInitialVolume(
+                  'interruption pause/unknown -> pause() _resumeAfterInterruption=$_resumeAfterInterruption',
+                );
+                pause();
+                break;
+            }
+          } else {
+            switch (event.type) {
+              case AudioInterruptionType.duck:
+                _logInitialVolume(
+                  'interruption duck end -> setVolume(_userVolume)',
+                );
+                _player.setVolume(_userVolume);
+                break;
+              case AudioInterruptionType.pause:
+                if (_resumeAfterInterruption) {
+                  _resumeAfterInterruption = false;
+                  _logInitialVolume('interruption pause end -> play()');
+                  play();
+                }
+                break;
+              case AudioInterruptionType.unknown:
                 _resumeAfterInterruption = false;
-                _logInitialVolume('interruption pause end -> play()');
-                play();
-              }
-              break;
-            case AudioInterruptionType.unknown:
-              _resumeAfterInterruption = false;
-              break;
+                break;
+            }
           }
-        }
-      });
-    } on MissingPluginException {
-      // Headless unit/widget test environment
-    } catch (_) {
-      // Continue gracefully without crashing playback
+        });
+      } on MissingPluginException {
+        // Headless unit/widget test environment
+      } catch (_) {
+        // Continue gracefully without crashing playback
+      }
     }
 
-    // Ensure notification channel exists before starting AudioService
-    _logInit('Creating notification channel', start: initStart);
-    await _ensureNotificationChannel();
-    _logInit('Notification channel ready', start: initStart);
+    if (!isWindowsDesktop) {
+      // Ensure notification channel exists before starting AudioService
+      _logInit('Creating notification channel', start: initStart);
+      await _ensureNotificationChannel();
+      _logInit('Notification channel ready', start: initStart);
 
-    // Initialize native Android MediaStyle notification & lock-screen handler
-    _logInit('AudioService.init', start: initStart);
-    final audioServiceStart = DateTime.now();
-    try {
-      _audioHandler = await AudioService.init(
-        builder: () => SpotyFaAudioHandler(service: this),
-        config: const AudioServiceConfig(
-          androidNotificationChannelId: 'com.spotyfa.app.channel.audio',
-          androidNotificationChannelName: 'SpotyFa Music Playback',
-          androidNotificationChannelDescription:
-              'Background music playback and lock-screen controls',
-          androidNotificationIcon: 'mipmap/ic_stat_music_note',
-          androidNotificationOngoing: true,
-          androidStopForegroundOnPause: true,
-          androidShowNotificationBadge: true,
-        ),
-      );
-      _logInit('AudioService.init completed', start: audioServiceStart);
-    } on MissingPluginException catch (e, st) {
-      _logInitError(
-        'AudioService.init MissingPluginException',
-        e,
-        st,
-        start: audioServiceStart,
-      );
-    } catch (e, st) {
-      _logInitError('AudioService.init error', e, st, start: audioServiceStart);
+      // Initialize native Android MediaStyle notification & lock-screen handler
+      _logInit('AudioService.init', start: initStart);
+      final audioServiceStart = DateTime.now();
+      try {
+        _audioHandler = await AudioService.init(
+          builder: () => SpotyFaAudioHandler(service: this),
+          config: const AudioServiceConfig(
+            androidNotificationChannelId: 'com.spotyfa.app.channel.audio',
+            androidNotificationChannelName: 'SpotyFa Music Playback',
+            androidNotificationChannelDescription:
+                'Background music playback and lock-screen controls',
+            androidNotificationIcon: 'mipmap/ic_stat_music_note',
+            androidNotificationOngoing: true,
+            androidStopForegroundOnPause: true,
+            androidShowNotificationBadge: true,
+          ),
+        );
+        _logInit('AudioService.init completed', start: audioServiceStart);
+      } on MissingPluginException catch (e, st) {
+        _logInitError(
+          'AudioService.init MissingPluginException',
+          e,
+          st,
+          start: audioServiceStart,
+        );
+      } catch (e, st) {
+        _logInitError(
+          'AudioService.init error',
+          e,
+          st,
+          start: audioServiceStart,
+        );
+      }
     }
 
     _logInit('Setting up playbackErrorSub', start: initStart);
@@ -533,6 +640,12 @@ class AudioPlayerService {
   }
 
   Future<void> applyDspSettings(SettingsModel settings) async {
+    if (isWindowsDesktop) {
+      // Android AudioEffect DSP is not available on Windows. Keep settings
+      // persisted but do not attempt Android-only effect channels.
+      _latestSettings = settings;
+      return;
+    }
     final start = DateTime.now();
     _logInit('applyDspSettings started', start: start);
     _logInit(
@@ -933,6 +1046,9 @@ class AudioPlayerService {
     bool autoPlay = true,
   }) async {
     if (_isDisposed || songs.isEmpty) return;
+    if (_storyPreviewSessionActive) {
+      await stopStoryPreview(restoreMainPlayback: false);
+    }
 
     // Generate a unique playback request ID for diagnostic tracing
     final requestId = DateTime.now().microsecondsSinceEpoch.toString().substring(8);
@@ -1018,6 +1134,7 @@ class AudioPlayerService {
         useLazyPreparation: true,
         children: sources,
       );
+      _activePlaylistSource = playlist;
       await _player.setAudioSource(
         playlist,
         initialIndex: mappedIndex,
@@ -1027,7 +1144,7 @@ class AudioPlayerService {
         _logPlaybackRace('[setPlaylist] SUPERSEDED after setAudioSource requestId=$requestId token=$installToken latest=$_playlistInstallToken');
         return;
       }
-      _logPlayback('[setPlaylist] audio source set requestId=$requestId playerVol=${_player.volume} processingState=${_player.processingState} playerIndex=${_player.currentIndex}');
+      _logPlayback('[setPlaylist] audio source set requestId=$requestId playerVol=${_player.volume} processingState=${_player.playerState.processingState} playerIndex=${_player.currentIndex}');
 
       // The load is complete. Only now may native index events be trusted.
       // If the player has not yet reported the requested initial index, keep
@@ -1089,8 +1206,326 @@ class AudioPlayerService {
     _logPlayback('[setPlaylist] END requestId=$requestId');
   }
 
+  /// Appends a song to the end of the active playback queue without
+  /// interrupting current playback or changing the current track.
+  Future<void> addToQueue(SongModel song) async {
+    if (_isDisposed || song.uri.trim().isEmpty) return;
+    final parsedUri = _resolveUri(song.uri);
+    if (parsedUri == null) return;
+    if (_currentPlaylist.isEmpty) {
+      await setPlaylist([song], 0, autoPlay: false);
+      return;
+    }
+    final source = AudioSource.uri(parsedUri, tag: song);
+    _currentPlaylist = [..._currentPlaylist, song];
+    _playlistStreamController.add(_currentPlaylist);
+    if (isWindowsDesktop) {
+      try {
+        await _player.addAudioSource(source);
+      } catch (_) {}
+    } else {
+      try {
+        await _activePlaylistSource?.add(source);
+      } catch (_) {}
+    }
+    await _audioHandler?.syncQueue(
+      _currentPlaylist,
+      _player.currentIndex ?? 0,
+    );
+  }
+
+  /// Safely removes a deleted track from the active playback queue.
+  /// Non-current removals update the just_audio playlist source in place so the
+  /// currently playing track is not interrupted. If the deleted track was the
+  /// current one, playback continues with the next available track (preserving
+  /// play/pause state) or stops when the queue becomes empty.
+  Future<void> removeTrackFromQueue(
+    int audioId, {
+    required bool isCurrent,
+    required bool wasPlaying,
+  }) async {
+    final index = _currentPlaylist.indexWhere((s) => s.audioId == audioId);
+    if (index < 0) {
+      if (isCurrent) {
+        _currentPlaylist = [];
+        _activePlaylistSource = null;
+        _playlistStreamController.add(const []);
+        await stop();
+        await _audioHandler?.syncQueue(const [], 0);
+      }
+      return;
+    }
+    final nativeIndex = _player.currentIndex ?? index;
+    final remaining = List<SongModel>.from(_currentPlaylist)..removeAt(index);
+    _audioHandler?.evictArtwork(audioId);
+
+    if (remaining.isEmpty) {
+      _currentPlaylist = [];
+      _activePlaylistSource = null;
+      _playlistStreamController.add(const []);
+      await stop();
+      await _audioHandler?.syncQueue(const [], 0);
+      return;
+    }
+
+    if (!isCurrent) {
+      var nextIndex = nativeIndex;
+      if (nativeIndex > index) {
+        nextIndex = nativeIndex - 1;
+      } else if (nativeIndex == index) {
+        nextIndex = index.clamp(0, remaining.length - 1).toInt();
+      }
+      nextIndex = nextIndex.clamp(0, remaining.length - 1).toInt();
+      _currentPlaylist = remaining;
+      _playlistStreamController.add(remaining);
+      if (isWindowsDesktop) {
+        try {
+          await _player.removePlaylistItem(index);
+        } catch (_) {}
+      } else {
+        try {
+          await _activePlaylistSource?.removeAt(index);
+        } catch (_) {}
+      }
+      await _audioHandler?.syncQueue(remaining, nextIndex);
+      return;
+    }
+
+    final nextIndex = index.clamp(0, remaining.length - 1).toInt();
+    await setPlaylist(remaining, nextIndex, autoPlay: wasPlaying);
+  }
+
+  bool _isStoryPreviewSourceFor(int audioId) {
+    final tag = _player.currentSourceTag;
+    return tag is SongModel && tag.audioId == audioId;
+  }
+
+  void _emitStoryPreviewState(StoryPreviewPlaybackState next) {
+    _storyPreviewState = next;
+    if (!_storyPreviewStateController.isClosed) {
+      _storyPreviewStateController.add(next);
+    }
+  }
+
+  void _handleStoryPreviewPosition(Duration position) {
+    if (!_storyPreviewSessionActive || !_storyPreviewState.isPlaying) return;
+    final end = _storyPreviewClipEnd;
+    if (position >= end) {
+      unawaited(_finishStoryPreviewAtEnd());
+      return;
+    }
+    final start = _storyPreviewClipStart;
+    final clamped = position < start ? start : position;
+    _emitStoryPreviewState(_storyPreviewState.copyWith(position: clamped));
+  }
+
+  void _handleStoryPreviewPlayerState(PlayerState playerState) {
+    if (!_storyPreviewSessionActive || !_storyPreviewState.isPlaying) return;
+    if (playerState.processingState == ProcessingState.completed) {
+      unawaited(_finishStoryPreviewAtEnd());
+    }
+  }
+
+  Future<void> _restoreMainPlayerPosition() async {
+    if (!_storyPreviewSessionActive) return;
+    try {
+      await _player.seek(_storyPreviewOriginalPosition);
+    } catch (error) {
+      debugPrint('STORY_PREVIEW: restore position failed: $error');
+    }
+  }
+
+  Future<void> _finishStoryPreviewAtEnd() async {
+    if (!_storyPreviewSessionActive ||
+        !_storyPreviewState.isPlaying ||
+        _storyPreviewEnding) {
+      return;
+    }
+    _storyPreviewEnding = true;
+    final endPosition = _storyPreviewClipEnd;
+    _emitStoryPreviewState(
+      _storyPreviewState.copyWith(
+        isPlaying: false,
+        reachedEnd: true,
+        position: endPosition,
+      ),
+    );
+    try {
+      await _player.pause();
+    } catch (_) {}
+    await _restoreMainPlayerPosition();
+    _storyPreviewEnding = false;
+  }
+
+  /// Plays the selected Story segment from [start] to [end] using the main
+  /// player's already loaded source, pausing and restoring main playback state
+  /// without altering the queue or playlist index.
+  Future<bool> playStoryPreview({
+    required SongModel song,
+    required Duration start,
+    required Duration end,
+  }) async {
+    if (_isDisposed) return false;
+    if (!_isStoryPreviewSourceFor(song.audioId)) {
+      debugPrint(
+        'STORY_PREVIEW: loaded player source does not match song ${song.audioId}',
+      );
+      return false;
+    }
+    final clipStart = start < Duration.zero ? Duration.zero : start;
+    var clipEnd = end;
+    final totalDuration = _player.duration;
+    if (totalDuration != null &&
+        totalDuration > Duration.zero &&
+        clipEnd > totalDuration) {
+      clipEnd = totalDuration;
+    }
+    if (clipStart >= clipEnd) return false;
+
+    final creatingSession = !_storyPreviewSessionActive;
+    if (creatingSession) {
+      _storyPreviewOriginalPosition = _player.position;
+      _storyPreviewOriginalWasPlaying = _player.playing;
+      _storyPreviewOriginalLoopMode = _player.loopMode;
+      _storyPreviewSessionActive = true;
+      _storyPreviewPositionSub ??= _player.positionStream.listen(
+        _handleStoryPreviewPosition,
+      );
+      _storyPreviewPlayerStateSub ??= _player.playerStateStream.listen(
+        _handleStoryPreviewPlayerState,
+      );
+    }
+    _storyPreviewClipStart = clipStart;
+    _storyPreviewClipEnd = clipEnd;
+    _storyPreviewEnding = false;
+    _emitStoryPreviewState(
+      StoryPreviewPlaybackState(
+        isSessionActive: true,
+        isPlaying: false,
+        reachedEnd: false,
+        position: clipStart,
+        segmentStart: clipStart,
+        segmentEnd: clipEnd,
+        songAudioId: song.audioId,
+      ),
+    );
+
+    try {
+      if (_player.playing) {
+        await _player.pause();
+      }
+      if (_player.loopMode != LoopMode.off) {
+        await _player.setLoopMode(LoopMode.off);
+      }
+      await _player.seek(clipStart);
+    } catch (error) {
+      debugPrint('STORY_PREVIEW: prepare failed: $error');
+      if (creatingSession) {
+        await stopStoryPreview(restoreMainPlayback: true);
+      } else {
+        _emitStoryPreviewState(
+          _storyPreviewState.copyWith(isPlaying: false),
+        );
+      }
+      return false;
+    }
+    if (_isDisposed || !_storyPreviewSessionActive) return false;
+    _emitStoryPreviewState(
+      _storyPreviewState.copyWith(
+        isPlaying: true,
+        reachedEnd: false,
+        position: clipStart,
+      ),
+    );
+    try {
+      await _player.play();
+    } catch (error) {
+      debugPrint('STORY_PREVIEW: play failed: $error');
+      if (creatingSession) {
+        await stopStoryPreview(restoreMainPlayback: true);
+      } else {
+        _emitStoryPreviewState(
+          _storyPreviewState.copyWith(isPlaying: false),
+        );
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /// Pauses Story preview playback and restores the main player's position.
+  /// The preview session snapshot is kept so it can be restored on dispose.
+  Future<void> pauseStoryPreview() async {
+    if (!_storyPreviewSessionActive) return;
+    if (!_storyPreviewState.isPlaying) return;
+    final position = _player.position;
+    final start = _storyPreviewClipStart;
+    final end = _storyPreviewClipEnd;
+    final clamped = position < start
+        ? start
+        : (position > end ? end : position);
+    _emitStoryPreviewState(
+      _storyPreviewState.copyWith(
+        isPlaying: false,
+        reachedEnd: clamped >= end,
+        position: clamped,
+      ),
+    );
+    try {
+      await _player.pause();
+    } catch (_) {}
+    await _restoreMainPlayerPosition();
+  }
+
+  /// Ends the Story preview session, restoring the main player's queue
+  /// position, loop mode and prior playing state.
+  Future<void> stopStoryPreview({bool restoreMainPlayback = true}) async {
+    if (!_storyPreviewSessionActive) return;
+    final originalPosition = _storyPreviewOriginalPosition;
+    final originalWasPlaying = _storyPreviewOriginalWasPlaying;
+    final originalLoopMode = _storyPreviewOriginalLoopMode;
+    _storyPreviewSessionActive = false;
+    _storyPreviewEnding = false;
+    _emitStoryPreviewState(StoryPreviewPlaybackState.idle);
+    final positionSub = _storyPreviewPositionSub;
+    _storyPreviewPositionSub = null;
+    final playerStateSub = _storyPreviewPlayerStateSub;
+    _storyPreviewPlayerStateSub = null;
+    try {
+      await positionSub?.cancel();
+    } catch (_) {}
+    try {
+      await playerStateSub?.cancel();
+    } catch (_) {}
+    try {
+      await _player.pause();
+    } catch (_) {}
+    try {
+      await _player.setLoopMode(originalLoopMode);
+    } catch (_) {}
+    if (restoreMainPlayback) {
+      try {
+        await _player.seek(originalPosition);
+      } catch (_) {}
+      if (originalWasPlaying) {
+        await play();
+      }
+    }
+  }
+
   Future<void> play() async {
-    _logPlayback('[play] START playerVol=${_player.volume} playing=${_player.playing} processingState=${_player.processingState} _userVolume=$_userVolume');
+    if (_storyPreviewSessionActive) {
+      final tag = _player.currentSourceTag;
+      if (tag is SongModel) {
+        await playStoryPreview(
+          song: tag,
+          start: _storyPreviewClipStart,
+          end: _storyPreviewClipEnd,
+        );
+      }
+      return;
+    }
+    _logPlayback('[play] START playerVol=${_player.volume} playing=${_player.playing} processingState=${_player.playerState.processingState} _userVolume=$_userVolume');
     try {
       await _audioSession?.setActive(true);
     } catch (_) {}
@@ -1109,12 +1544,19 @@ class AudioPlayerService {
   }
 
   Future<void> pause() async {
+    if (_storyPreviewSessionActive) {
+      await pauseStoryPreview();
+      return;
+    }
     try {
       await _player.pause();
     } catch (_) {}
   }
 
   Future<void> stopPlayerOnly() async {
+    if (_storyPreviewSessionActive) {
+      await stopStoryPreview(restoreMainPlayback: false);
+    }
     _clearSleepTimer();
     try {
       await _player.stop();
@@ -1129,12 +1571,16 @@ class AudioPlayerService {
   }
 
   Future<void> seek(Duration position) async {
+    if (_storyPreviewSessionActive) return;
     try {
       await _player.seek(position);
     } catch (_) {}
   }
 
   Future<void> seekToNext() async {
+    if (_storyPreviewSessionActive) {
+      await stopStoryPreview(restoreMainPlayback: false);
+    }
     try {
       if (_player.hasNext) {
         await _player.seekToNext();
@@ -1147,6 +1593,9 @@ class AudioPlayerService {
   }
 
   Future<void> seekToPrevious() async {
+    if (_storyPreviewSessionActive) {
+      await stopStoryPreview(restoreMainPlayback: false);
+    }
     try {
       if (_player.position.inSeconds > 3) {
         await _player.seek(Duration.zero);
@@ -1162,6 +1611,9 @@ class AudioPlayerService {
 
   Future<void> skipToIndex(int index) async {
     if (index < 0 || index >= _currentPlaylist.length) return;
+    if (_storyPreviewSessionActive) {
+      await stopStoryPreview(restoreMainPlayback: false);
+    }
     try {
       await _player.seek(Duration.zero, index: index);
       if (!_player.playing) {
@@ -1282,6 +1734,11 @@ class AudioPlayerService {
     if (_isDisposed) return;
     _isDisposed = true;
     _clearSleepTimer();
+    _storyPreviewSessionActive = false;
+    await _storyPreviewPositionSub?.cancel();
+    _storyPreviewPositionSub = null;
+    await _storyPreviewPlayerStateSub?.cancel();
+    _storyPreviewPlayerStateSub = null;
     await _noisySub?.cancel();
     await _interruptionSub?.cancel();
     await _playbackErrorSub?.cancel();
@@ -1292,6 +1749,9 @@ class AudioPlayerService {
     await _sleepRemainingController.close();
     await _errorController.close();
     await _playlistStreamController.close();
+    if (!_storyPreviewStateController.isClosed) {
+      await _storyPreviewStateController.close();
+    }
   }
 }
 
@@ -1412,6 +1872,10 @@ class SpotyFaAudioHandler extends BaseAudioHandler
       mediaItem.add(updatedItem);
     }
     _logPlayback('[syncQueue] END');
+  }
+
+  void evictArtwork(int audioId) {
+    _artworkUriCache.remove(audioId);
   }
 
   Future<void> _ensureArtworkForIndex(int index) async {

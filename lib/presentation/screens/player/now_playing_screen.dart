@@ -16,6 +16,7 @@ import 'package:spotyfa/presentation/screens/equalizer/equalizer_screen.dart';
 import 'package:spotyfa/presentation/screens/player/story_share_screen.dart';
 import 'package:spotyfa/presentation/widgets/add_to_playlist_sheet.dart';
 import 'package:spotyfa/presentation/widgets/glass_surface.dart';
+import 'package:spotyfa/presentation/widgets/sleep_timer_custom_dialog.dart';
 
 class NowPlayingScreen extends ConsumerWidget {
   const NowPlayingScreen({super.key});
@@ -49,8 +50,17 @@ class NowPlayingScreen extends ConsumerWidget {
 </svg>
 ''';
 
+  static const String _instagramIconSvg = '''
+<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+  <path fill="#FFFFFF" d="M8 0C5.829 0 5.556.01 4.703.048 3.85.088 3.269.222 2.76.42a3.9 3.9 0 0 0-1.417.923A3.9 3.9 0 0 0 .42 2.76C.222 3.268.087 3.85.048 4.7.01 5.555 0 5.827 0 8.001c0 2.172.01 2.444.048 3.297.04.852.174 1.433.372 1.942.205.526.478.972.923 1.417.444.445.89.719 1.416.923.51.198 1.09.333 1.942.372C5.555 15.99 5.827 16 8 16s2.444-.01 3.298-.048c.851-.04 1.434-.174 1.943-.372a3.9 3.9 0 0 0 1.416-.923c.445-.445.718-.891.923-1.417.197-.509.332-1.09.372-1.942C15.99 10.445 16 10.173 16 8s-.01-2.445-.048-3.299c-.04-.851-.175-1.433-.372-1.941a3.9 3.9 0 0 0-.923-1.417A3.9 3.9 0 0 0 13.24.42c-.51-.198-1.092-.333-1.943-.372C10.443.01 10.172 0 7.998 0zm-.717 1.442h.718c2.136 0 2.389.007 3.232.046.78.035 1.204.166 1.486.275.373.145.64.319.92.599.28.28.453.546.598.92.11.281.24.705.275 1.485.039.843.047 1.096.047 3.231s-.008 2.389-.047 3.232c-.035.78-.166 1.203-.275 1.485a2.5 2.5 0 0 1-.599.919c-.28.28-.546.453-.92.598-.28.11-.704.24-1.485.276-.843.038-1.096.047-3.232.047s-2.39-.009-3.233-.047c-.78-.036-1.203-.166-1.485-.276a2.5 2.5 0 0 1-.92-.598 2.5 2.5 0 0 1-.6-.92c-.109-.281-.24-.705-.275-1.485-.038-.843-.046-1.096-.046-3.233s.008-2.388.046-3.231c.036-.78.166-1.204.276-1.486.145-.373.319-.64.599-.92.28-.28.546-.453.92-.598.282-.11.705-.24 1.485-.276.738-.034 1.024-.044 2.515-.045zm4.988 1.328a.96.96 0 1 0 0 1.92.96.96 0 0 0 0-1.92m-4.27 1.122a4.109 4.109 0 1 0 0 8.217 4.109 4.109 0 0 0 0-8.217m0 1.441a2.667 2.667 0 1 1 0 5.334 2.667 2.667 0 0 1 0-5.334"/>
+</svg>
+''';
+
   void _showSleepTimerSheet(BuildContext context, WidgetRef ref, bool isEn) {
     final activeMinutes = ref.read(settingsProvider).sleepTimerMinutes;
+    final isCustomActive =
+        activeMinutes != null &&
+        !kSleepTimerPresetMinutes.contains(activeMinutes);
     showGlassModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -68,29 +78,60 @@ class NowPlayingScreen extends ConsumerWidget {
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
-                children: [null, 15, 30, 45, 60].map((mins) {
-                  final selected = activeMinutes == mins;
-                  return ChoiceChip(
-                    label: Text(
-                      mins == null
-                          ? (isEn ? 'Off' : 'خاموش')
-                          : (isEn ? '$mins min' : '$mins دقیقه'),
-                    ),
-                    selected: selected,
+                children: [
+                  ...([null, 15, 30, 45, 60].map((mins) {
+                    final selected = activeMinutes == mins;
+                    return ChoiceChip(
+                      label: Text(
+                        mins == null
+                            ? (isEn ? 'Off' : 'خاموش')
+                            : (isEn ? '$mins min' : '$mins دقیقه'),
+                      ),
+                      selected: selected,
+                      selectedColor: AppColors.primary,
+                      backgroundColor: AppColors.surfaceElevated,
+                      side: const BorderSide(color: AppColors.border),
+                      labelStyle: TextStyle(
+                        color: selected ? Colors.black : AppColors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      onSelected: (_) {
+                        ref
+                            .read(playerNotifierProvider.notifier)
+                            .setSleepTimer(mins);
+                        Navigator.of(ctx).pop();
+                      },
+                    );
+                  }).toList()),
+                  ChoiceChip(
+                    label: Text(isEn ? 'Custom' : 'زمان دلخواه'),
+                    selected: isCustomActive,
                     selectedColor: AppColors.primary,
                     backgroundColor: AppColors.surfaceElevated,
+                    side: const BorderSide(color: AppColors.border),
                     labelStyle: TextStyle(
-                      color: selected ? Colors.black : AppColors.textPrimary,
+                      color: isCustomActive
+                          ? Colors.black
+                          : AppColors.textPrimary,
                       fontWeight: FontWeight.w700,
                     ),
-                    onSelected: (_) {
-                      ref
-                          .read(playerNotifierProvider.notifier)
-                          .setSleepTimer(mins);
+                    onSelected: (_) async {
+                      final notifier = ref.read(
+                        playerNotifierProvider.notifier,
+                      );
+                      final minutes = await showCustomSleepTimerDialog(
+                        ctx,
+                        isEn: isEn,
+                        initialMinutes: isCustomActive
+                            ? activeMinutes
+                            : null,
+                      );
+                      if (minutes == null || !ctx.mounted) return;
+                      notifier.setSleepTimer(minutes);
                       Navigator.of(ctx).pop();
                     },
-                  );
-                }).toList(),
+                  ),
+                ],
               ),
             ],
           ),
@@ -187,10 +228,10 @@ class NowPlayingScreen extends ConsumerWidget {
         actions: [
           IconButton(
             key: const ValueKey('now_playing_story_button'),
-            icon: const Icon(
-              Icons.auto_awesome_rounded,
-              color: Colors.white,
-              size: 22,
+            icon: SvgPicture.string(
+              _instagramIconSvg,
+              width: 22,
+              height: 22,
             ),
             tooltip: isEn ? 'Share Instagram Story' : 'ساخت استوری اینستاگرام',
             onPressed: () {
@@ -198,20 +239,6 @@ class NowPlayingScreen extends ConsumerWidget {
                 MaterialPageRoute(
                   builder: (_) => StoryShareScreen(initialSong: song),
                 ),
-              );
-            },
-          ),
-          IconButton(
-            key: const ValueKey('now_playing_eq_top_button'),
-            icon: Icon(
-              Icons.equalizer_rounded,
-              color: eqActive ? AppColors.primary : Colors.white,
-              size: 23,
-            ),
-            tooltip: isEn ? 'Equalizer Settings' : 'تنظیمات اکولایزر',
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const EqualizerScreen()),
               );
             },
           ),
@@ -503,23 +530,47 @@ class NowPlayingScreen extends ConsumerWidget {
                         const SizedBox(width: 36),
                         Expanded(
                           flex: 6,
-                          child: SingleChildScrollView(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 520),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  buildMetadata(center: false),
-                                  const SizedBox(height: 28),
-                                  _NowPlayingSeekSection(song: song),
-                                  const SizedBox(height: 22),
-                                  buildTransportControls(),
-                                  const SizedBox(height: 26),
-                                  buildAuxBar(),
-                                ],
-                              ),
-                            ),
+                          child: LayoutBuilder(
+                            builder: (context, panelConstraints) {
+                              final panelMinHeight =
+                                  panelConstraints.hasBoundedHeight
+                                  ? panelConstraints.maxHeight
+                                  : 0.0;
+                              return SingleChildScrollView(
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minHeight: panelMinHeight,
+                                    maxWidth: 520,
+                                  ),
+                                  child: IntrinsicHeight(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Expanded(
+                                          child: Center(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                buildMetadata(center: false),
+                                                const SizedBox(height: 28),
+                                                _NowPlayingSeekSection(
+                                                  song: song,
+                                                ),
+                                                const SizedBox(height: 22),
+                                                buildTransportControls(),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 20),
+                                        buildAuxBar(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -544,27 +595,49 @@ class NowPlayingScreen extends ConsumerWidget {
               physics: const ClampingScrollPhysics(),
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 540),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: responsive.isSmallPhone ? 16 : 24,
-                        vertical: responsive.isSmallPhone ? 8 : 12,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          Center(child: buildArtworkWidget(artworkSize)),
-                          SizedBox(height: responsive.isSmallPhone ? 10 : 14),
-                          buildMetadata(center: true),
-                          SizedBox(height: responsive.isSmallPhone ? 8 : 12),
-                          _NowPlayingSeekSection(song: song),
-                          SizedBox(height: responsive.isSmallPhone ? 4 : 8),
-                          buildTransportControls(),
-                          SizedBox(height: responsive.isSmallPhone ? 10 : 14),
-                          buildAuxBar(),
-                        ],
+                child: IntrinsicHeight(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 540),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          responsive.isSmallPhone ? 16 : 24,
+                          responsive.isSmallPhone ? 8 : 12,
+                          responsive.isSmallPhone ? 16 : 24,
+                          responsive.isSmallPhone ? 10 : 14,
+                        ),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Center(
+                                      child: buildArtworkWidget(artworkSize),
+                                    ),
+                                    SizedBox(
+                                      height: responsive.isSmallPhone ? 10 : 14,
+                                    ),
+                                    buildMetadata(center: true),
+                                    SizedBox(
+                                      height: responsive.isSmallPhone ? 8 : 12,
+                                    ),
+                                    _NowPlayingSeekSection(song: song),
+                                    SizedBox(
+                                      height: responsive.isSmallPhone ? 4 : 8,
+                                    ),
+                                    buildTransportControls(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              height: responsive.isSmallPhone ? 16 : 20,
+                            ),
+                            buildAuxBar(),
+                          ],
+                        ),
                       ),
                     ),
                   ),

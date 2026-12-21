@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  audio_service resolves the notification small icon dynamically at runtime via
+  Resources.getIdentifier("ic_stat_music_note", "mipmap", packageName). Because
+  there is no static R reference, release resource shrinking removes the icon
+  unless it is explicitly kept here.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@mipmap/ic_stat_music_note" />

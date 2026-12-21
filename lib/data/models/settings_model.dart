@@ -5,6 +5,7 @@ class SettingsModel {
   final bool glassEffectEnabled;
   final String localeCode;
   final int? sleepTimerMinutes;
+  final String? musicFolderPath;
 
   // Equalizer & DSP settings
   final bool eqEnabled;
@@ -24,9 +25,10 @@ class SettingsModel {
     this.onboardingCompleted = false,
     this.permissionGranted = false,
     this.userName = '',
-    this.glassEffectEnabled = true,
+    this.glassEffectEnabled = false,
     this.localeCode = 'fa',
     this.sleepTimerMinutes,
+    this.musicFolderPath,
     this.eqEnabled = true,
     this.eqPreset = 'flat',
     this.eqBands = const [0.0, 0.0, 0.0, 0.0, 0.0],
@@ -47,6 +49,8 @@ class SettingsModel {
     String? localeCode,
     int? sleepTimerMinutes,
     bool clearSleepTimer = false,
+    String? musicFolderPath,
+    bool clearMusicFolderPath = false,
     bool? eqEnabled,
     String? eqPreset,
     List<double>? eqBands,
@@ -67,6 +71,9 @@ class SettingsModel {
       sleepTimerMinutes: clearSleepTimer
           ? null
           : (sleepTimerMinutes ?? this.sleepTimerMinutes),
+      musicFolderPath: clearMusicFolderPath
+          ? null
+          : (musicFolderPath ?? this.musicFolderPath),
       eqEnabled: eqEnabled ?? this.eqEnabled,
       eqPreset: eqPreset ?? this.eqPreset,
       eqBands: eqBands ?? List<double>.from(this.eqBands),
